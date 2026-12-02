@@ -77,6 +77,9 @@ body.props-open #toolHint{top:calc(var(--t) + 112px)}
 #pnum{font-variant-numeric:tabular-nums;padding-inline:2px;font-size:14px;cursor:pointer;white-space:nowrap}
 @media (max-width:980px){.tb{top:calc(var(--t) + 58px)}#toolHint{top:calc(var(--t) + 122px)}#props{top:calc(var(--t) + 116px)}body.props-open #toolHint{top:calc(var(--t) + 210px)}.tl{max-width:min(46vw,300px)}}
 body.rec #hint,body.rec #zoomInd,body.rec #selMenu{display:none!important}
+#hud{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);background:rgba(40,40,46,.86);color:#fff;padding:9px 18px;border-radius:14px;font-size:15px;pointer-events:none;opacity:0;transition:opacity .35s;z-index:3;white-space:nowrap}
+#hud.on{opacity:1;transition:opacity .08s}
+body.rec #hud{display:none}
 body.ovw-open #props,body.ovw-open .tb,body.ovw-open #toolHint{display:none!important}
 .row::-webkit-scrollbar{display:none}
 .grow{flex:1}
@@ -224,6 +227,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
   <canvas id="live"></canvas>
   <div class="hint" id="hint">Schreib mit dem Apple Pencil, der Punkt läuft mit.</div>
   <div id="zoomInd">100 %</div>
+  <div id="hud" role="status" aria-live="polite"></div>
   <div id="ovw" hidden><div class="ovhead"><b>Seiten</b><span class="grow"></span><button id="ovPdf" class="pill">PDF einfügen</button><button id="ovAdd" class="pill">Neue Seite</button><button id="ovClose" class="pill primary">Fertig</button></div><div id="ovGrid"></div></div>
 </main>
 
@@ -570,7 +574,10 @@ function endAct(cancel){const a=act;if(!a)return;act=null;if(a.raf)cancelAnimati
   if(cancel){clearLive(a.ctx);return}
   {const P=a.s.pts,l=P[P.length-1];if(a.raw&&!a.shaped&&!a.straight&&Math.hypot(a.raw.x-l[0],a.raw.y-l[1])>.6/cam.z){/* Glättung: weich bis genau zur Stiftspitze nachziehen, ohne Knick */
     const rx=a.raw.x,ry=a.raw.y;for(const t of [.45,.8])P.push(mkPt(l[0]+(rx-l[0])*t,l[1]+(ry-l[1])*t,a.raw.ev,l[2]));P.push(mkPt(rx,ry,a.raw.ev,l[2]))}}
-  const s=finishStroke(a.s,a),old=book.pages[a.pi],np={...old,els:[...old.els,s]};
+  const s=finishStroke(a.s,a),old=book.pages[a.pi];
+  const tg=scribbleTargets(s,old);/* Durchkritzeln: überkritzelte Striche löschen, Gekritzel nicht behalten */
+  if(tg){const ids=new Set(tg.map(e=>e.id)),np2={...old,els:old.els.filter(e=>!ids.has(e.id))};commit(replaceAt(book.pages,a.pi,np2),np2.id);drawNow();clearLive(a.ctx);hud(tg.length===1?'Durchgekritzelt: 1 Element gelöscht':`Durchgekritzelt: ${tg.length} Elemente gelöscht`);return}
+  const np={...old,els:[...old.els,s]};
   appendToCache(old,np,s);commit(replaceAt(book.pages,a.pi,np),np.id);drawNow();clearLive(a.ctx)}
 
 /* Radierer: Abstand zu Liniensegmenten, auch zwischen zwei Ereignissen */
@@ -593,20 +600,32 @@ function gMove(){const c=tcent(),b=gest.base;if(c.n!==b.n)return gBase();
   const wx=b.x/b.z+b.cx,wy=b.y/b.z+b.cy;cam.z=z;cam.x=wx-c.x/z;cam.y=wy-c.y/z;clampCam();
   const now=performance.now();if(gest.lt){const dt=Math.max(1,now-gest.lt);gest.vx=.7*(-(c.x-gest.lx)/dt/z)+.3*(gest.vx||0);gest.vy=.7*(-(c.y-gest.ly)/dt/z)+.3*(gest.vy||0)}gest.lt=now;gest.lx=c.x;gest.ly=c.y;
   if(gest.zoomed){userZoomed=true;showZoom()}camChanged()}
-function gEnd(){const g=gest;gest=null;const dur=performance.now()-g.t0;
-  if(dur<350&&g.moved<12&&g.maxN>=2){cam.x=g.cam0.x;cam.y=g.cam0.y;cam.z=g.cam0.z;camChanged();if(recMode()){if(g.maxN>=3)recTap();return}if(g.maxN===2)undo();else redo();return}
+/* Mehrfinger-Tipp nur, wenn es wirklich ein bewusster Tipp war: Finger fast gleichzeitig auf und ab, kurz, ruhig,
+   kleine Kontaktflächen (kein Handballen), sinnvoller Fingerabstand und nicht direkt neben dem Schreiben mit dem Stift. */
+let lastPenAt=-1e9;const PALM=42;
+function realTap(g,now){if(g.maxN<2||g.maxN>3||g.palm)return false;if(now-g.t0>300||g.moved>10)return false;
+  if(g.downSpan>110||now-g.firstUp>150)return false;if(now-lastPenAt<600||g.t0-lastPenAt<600)return false;
+  if(g.maxN===2&&(g.dist<22||g.dist>480))return false;return true}
+function hud(msg){if(recMode())return;const h=$('hud');h.textContent=msg;h.classList.add('on');clearTimeout(hud.t);hud.t=setTimeout(()=>h.classList.remove('on'),700)}
+function gEnd(){const g=gest;gest=null;const now=performance.now();
+  if(now-g.t0<350&&g.moved<12&&g.maxN>=2){cam.x=g.cam0.x;cam.y=g.cam0.y;cam.z=g.cam0.z;camChanged();if(!realTap(g,now))return;
+    if(recMode()){if(g.maxN>=3)recTap();return}if(st.tapUndo===false)return;if(g.maxN===2){if(hist.length){undo();hud('↶ Rückgängig')}}else{if(fut.length){redo();hud('↷ Wiederholen')}}return}
   if(g.zoomed&&Math.abs(cam.z/fitZ-1)<.04){const c=viewCenter();cam.z=fitZ;cam.x=c.x-W/2/cam.z;cam.y=c.y-H/2/cam.z;userZoomed=false;clampCam();camChanged()}
   if(g.maxN===1&&performance.now()-g.lt<80&&Math.hypot(g.vx||0,g.vy||0)*cam.z>.25)momentum(g.vx,g.vy)}
 function momentum(vx,vy){cancelAnimationFrame(momRaf);let last=performance.now();const step=now=>{const dt=Math.min(40,now-last);last=now;cam.x+=vx*dt;cam.y+=vy*dt;const f=Math.pow(.95,dt/16);vx*=f;vy*=f;const ox=cam.x,oy=cam.y;clampCam();if(cam.x!==ox)vx=0;if(cam.y!==oy)vy=0;camChanged();if(Math.hypot(vx,vy)*cam.z>.02)momRaf=requestAnimationFrame(step)};momRaf=requestAnimationFrame(step)}
 
 live.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='pen')lastPenAt=performance.now();
   if(e.pointerType==='touch'){
     if(act&&act.ptype!=='touch')return;/* Stift liegt auf: Finger ignorieren */
     touches.set(e.pointerId,{x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY});
+    const big=(e.width||0)>PALM||(e.height||0)>PALM,nowT=performance.now();
     if(st.fingerDraw&&!st.penUsed&&touches.size===1&&!gest){startAct(e);return}
     if(act&&act.ptype==='touch')endAct(true);
     cancelAnimationFrame(momRaf);
-    if(!gest)gest={t0:performance.now(),maxN:0,moved:0,cam0:{...cam}};gest.maxN=Math.max(gest.maxN,touches.size);gBase();return}
+    if(!gest)gest={t0:nowT,maxN:0,moved:0,cam0:{...cam},downSpan:0,firstUp:Infinity,palm:false,dist:0};
+    gest.downSpan=nowT-gest.t0;if(big)gest.palm=true;gest.maxN=Math.max(gest.maxN,touches.size);
+    if(touches.size===2){const [a,b]=[...touches.values()];gest.dist=Math.hypot(a.x-b.x,a.y-b.y)}gBase();return}
   if(e.pointerType==='pen'&&!st.penUsed){st.penUsed=true;saveSettings()}
   if((e.pointerType==='mouse'&&e.button===1)||(spaceDown&&e.pointerType!=='touch')){e.preventDefault();act={type:'pan',id:e.pointerId,ptype:'mouse',x:e.clientX,y:e.clientY,move(ev){cam.x-=(ev.clientX-this.x)/cam.z;cam.y-=(ev.clientY-this.y)/cam.z;this.x=ev.clientX;this.y=ev.clientY;clampCam();camChanged()}};return}
   if(e.pointerType==='mouse'&&e.button!==0)return;
@@ -615,7 +634,8 @@ live.addEventListener('pointerdown',e=>{
   if(gest){/* Handballen lag zuerst: Geste abbrechen, Ansicht zurücksetzen */if(performance.now()-gest.t0<500){cam.x=gest.cam0.x;cam.y=gest.cam0.y;cam.z=gest.cam0.z;camChanged()}gest=null;touches.clear()}
   cancelAnimationFrame(momRaf);startAct(e)});
 live.addEventListener('pointermove',e=>{
-  if(e.pointerType==='touch'){const t=touches.get(e.pointerId);if(!t)return;t.x=e.clientX;t.y=e.clientY;
+  if(e.pointerType==='pen'&&(e.buttons&1))lastPenAt=performance.now();
+  if(e.pointerType==='touch'){if(((e.width||0)>PALM||(e.height||0)>PALM)&&gest)gest.palm=true;const t=touches.get(e.pointerId);if(!t)return;t.x=e.clientX;t.y=e.clientY;
     if(act&&act.ptype==='touch'&&act.id===e.pointerId){moveAct(e);return}
     if(gest){gest.moved=Math.max(gest.moved,Math.hypot(t.x-t.x0,t.y-t.y0));gMove()}return}
   if(act&&act.id===e.pointerId){moveAct(e);return}
@@ -623,7 +643,8 @@ live.addEventListener('pointermove',e=>{
   if(!act&&e.pointerType==='pen'&&((e.buttons&1)||e.pressure>0)&&$('dlg').hidden){if(!st.penUsed){st.penUsed=true;saveSettings()}if(gest){gest=null;touches.clear()}startAct(e);return}
   if(!act&&(e.pointerType==='mouse'||e.pointerType==='pen')){showPtr(e);hidePtr(900);showErc(e);tools2.hover&&tools2.hover(e)}});
 function up(e){
-  if(e.pointerType==='touch'){touches.delete(e.pointerId);
+  if(e.pointerType==='pen')lastPenAt=performance.now();
+  if(e.pointerType==='touch'){touches.delete(e.pointerId);if(gest&&gest.firstUp===Infinity)gest.firstUp=performance.now();
     if(act&&act.ptype==='touch'&&act.id===e.pointerId){endAct(e.type==='pointercancel'&&act.type!=='draw');return}
     if(gest){if(!touches.size)gEnd();else gBase()}return}
   if(act&&act.id===e.pointerId)endAct()}
@@ -869,6 +890,24 @@ function recognize(P,lineOnly){if(P.length<5)return null;let len=0;for(let i=1;i
   const n=V.length;if(n<3||n>8)return null;
   if(n===4){const ax=V.every((p,i)=>{const q=V[(i+1)%4],an=Math.abs(Math.atan2(q[1]-p[1],q[0]-p[0]))%(Math.PI/2);return an<.21||an>Math.PI/2-.21});if(ax)V=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]}
   return dens(V,true)}
+/* Durchkritzeln zum Löschen (wie GoodNotes): Zickzack mit vielen Richtungswechseln über vorhandenen Strichen */
+function hull(P){const pts=P.map(p=>[p[0],p[1]]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);if(pts.length<3)return pts;const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);const lo=[],up=[];
+  for(const p of pts){while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
+  return lo.slice(0,-1).concat(up.slice(0,-1))}
+function isScribble(s){const P=s.pts;if(P.length<12)return false;let len=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9,mx=0,my=0;
+  for(let i=0;i<P.length;i++){const p=P[i];if(i)len+=Math.hypot(p[0]-P[i-1][0],p[1]-P[i-1][1]);x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1]);mx+=p[0];my+=p[1]}
+  const diag=Math.hypot(x1-x0,y1-y0);if(diag<6||len<diag*3)return false;mx/=P.length;my/=P.length;
+  let cxx=0,cyy=0,cxy=0;for(const p of P){const dx=p[0]-mx,dy=p[1]-my;cxx+=dx*dx;cyy+=dy*dy;cxy+=dx*dy}const th=.5*Math.atan2(2*cxy,cxx-cyy),ux=Math.cos(th),uy=Math.sin(th);
+  const pr=P.map(p=>(p[0]-mx)*ux+(p[1]-my)*uy),ext=Math.max(...pr)-Math.min(...pr),h=Math.max(3,s.w*1.2,ext*.25);
+  let dir=0,hi=pr[0],lo=pr[0],e=0,rev=0;
+  for(const v of pr){if(dir===0){hi=Math.max(hi,v);lo=Math.min(lo,v);if(hi-v>h){dir=-1;e=v}else if(v-lo>h){dir=1;e=v}}
+    else if(dir>0){if(v>e)e=v;else if(e-v>h){rev++;dir=-1;e=v}}
+    else{if(v<e)e=v;else if(v-e>h){rev++;dir=1;e=v}}}
+  return rev>=3}
+function scribbleTargets(s,page){if(st.scribble===false||!['fueller','kuli','blei','kreide'].includes(s.t)||!isScribble(s))return null;
+  const H=hull(s.pts),m=Math.max(2,s.w*1.5),sb=bbox(s);const inside=(x,y)=>{if(inPoly(x,y,H))return true;for(let i=0;i<H.length;i++)if(dPS([x,y],H[i],H[(i+1)%H.length])<m)return true;return false};
+  const out=page.els.filter(e=>{if(!hitRect(bbox(e),sb))return false;if(e.k==='s'){let n=0;for(const q of e.pts)if(inside(q[0],q[1]))n++;return n>=e.pts.length*.6}if(e.k==='t')return inside(e.x+e.w/2,e.y+e.h/2);return false});
+  return out.length?out:null}
 moveHook=a=>{if(!st.shapes||a.shaped)return;const P=a.s.pts,l=P[P.length-1];if(!a.hp||Math.hypot(l[0]-a.hp[0],l[1]-a.hp[1])>3/cam.z){a.hp=[l[0],l[1]];clearTimeout(a.holdT);a.holdT=setTimeout(()=>snapShape(a),500)}};
 function snapShape(a){if(act!==a)return;const pts=recognize(a.s.pts,a.s.t==='marker');if(!pts)return;a.s={...a.s,pts};a.shaped=true;const ctx=a.ctx;
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,live.width,live.height);ctx.restore();
@@ -1114,6 +1153,11 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme)
 {const k4=keyHook;keyHook=(e,mod,k)=>{if(k==='escape'&&recMode()){showUI();return}if(k==='escape'&&!$('menuPanel').hidden){$('menuPanel').hidden=true;return}k4(e,mod,k)}}
 applyTheme();
 
+/* Einstellungen: Gesten und Durchkritzeln */
+{const s5=settingsExtra,b5=settingsBind;
+  settingsExtra=()=>`<h4>Gesten</h4><label>2 Finger tippen = Rückgängig <input type="checkbox" id="tapU" ${st.tapUndo!==false?'checked':''}></label><label>Durchkritzeln löscht <input type="checkbox" id="scrib" ${st.scribble!==false?'checked':''}></label><p class="note">Mit dem Stift hin und her über ein Wort kritzeln und absetzen: Das Wort wird gelöscht. Rückgängig holt es zurück.</p>`+s5();
+  settingsBind=()=>{$('tapU').onchange=x=>{st.tapUndo=x.target.checked;saveSettings()};$('scrib').onchange=x=>{st.scribble=x.target.checked;saveSettings()};b5()}}
+
 /* Offline-App (nur als Webseite, nicht im claude.ai-Artefakt) */
 if(!inArtifact&&'serviceWorker' in navigator&&/^(https:|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(location.href)){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 
@@ -1154,7 +1198,7 @@ async function start(){loadSettings();applyTheme();const ok=await dbOpen();
   await openBook(b);if(fresh){markDirty();saveNow()}else setStatus(ok?'ok':'mem');
   await startHook();
   window.__tafel={get book(){return book},get cam(){return{...cam}},get fitZ(){return fitZ},get lay(){return lay},get st(){return st},hist:()=>hist.length,fut:()=>fut.length,saveNow:()=>saveNow(),get dirty(){return dirty},
-    pageToClient(i,x,y){const r=stage.getBoundingClientRect(),L=lay[i];return{x:r.left+(L.left+x-cam.x)*cam.z,y:r.top+(L.top+y-cam.y)*cam.z}},scrollToPage,curIndex,DB,setPagesForTest:np=>setPages(np),markDirtyForTest:()=>markDirty()};
+    pageToClient(i,x,y){const r=stage.getBoundingClientRect(),L=lay[i];return{x:r.left+(L.left+x-cam.x)*cam.z,y:r.top+(L.top+y-cam.y)*cam.z}},scrollToPage,curIndex,DB,setPagesForTest:np=>setPages(np),isScribble:s=>isScribble(s),markDirtyForTest:()=>markDirty()};
 }
 ui();start().catch(e=>banner('js','Start fehlgeschlagen: '+errText(e)));
 }
