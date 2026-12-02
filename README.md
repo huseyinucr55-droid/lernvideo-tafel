@@ -5,7 +5,8 @@ Notiz-App für Lernvideos: Schreiben wie in einer iPad-Notiz-App, plus ein **leu
 **App öffnen:** https://huseyinucr55-droid.github.io/lernvideo-tafel/
 
 ## Funktionen
-- Füller, Kugelschreiber, Bleistift, Textmarker, Kreide, Radierer (teilweise oder ganzer Strich), Lasso, Text
+- Füller, Kugelschreiber, Pinselstift, Bleistift, Textmarker, Kreide, Radierer (teilweise oder ganzer Strich), Lasso, Text
+- Durchkritzeln löscht, was darunter liegt
 - Druckempfindlich mit Apple Pencil, Grafiktablett und Surface-Stift
 - Formerkennung: Stift am Ende kurz ruhig halten
 - Feste Seiten (A4 hoch/quer, 16:9), Papier kariert, liniert, Punkte, blanko, Whiteboard, Tafel
@@ -19,7 +20,7 @@ Notiz-App für Lernvideos: Schreiben wie in einer iPad-Notiz-App, plus ein **leu
 ## Bedienung am Computer
 | Aktion | Taste / Geste |
 |---|---|
-| Füller, Kuli, Bleistift, Marker, Kreide | 1, 2, 3, 4, 5 |
+| Füller, Kuli, Pinselstift, Bleistift, Marker, Kreide | 1, 2, 3, 4, 5, 6 |
 | Radierer, Lasso, Text | E, L, T |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Y (oder Strg+Umschalt+Z) |
 | Verschieben | Mausrad, Leertaste + Ziehen, mittlere Maustaste |
