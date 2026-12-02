@@ -1,0 +1,17 @@
+{
+  "name": "Lernvideo-Tafel",
+  "short_name": "Tafel",
+  "description": "Notiz-App für Lernvideos: schreiben wie auf dem iPad, mit leuchtendem Punkt für Bildschirmaufnahmen.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e6e6eb",
+  "theme_color": "#f7f7f9",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
