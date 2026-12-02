@@ -86,7 +86,8 @@ button svg{width:24px;height:24px}
 #save.mem{color:#c77700;font-weight:600}
 main{flex:1;position:relative;overflow:hidden;background:var(--desk)}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-#liveM{opacity:.38}
+#liveM{opacity:.38;visibility:hidden}
+.ptr,#erc{will-change:transform}
 #zoomInd{position:absolute;bottom:calc(70px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:rgba(60,60,67,.72);color:#fff;border-radius:16px;padding:6px 12px;font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;transition:opacity .3s;z-index:2}
 #zoomInd.on{opacity:1;transition:none}
 .hint{position:absolute;left:0;right:0;top:40%;display:grid;place-items:center;pointer-events:none;color:rgba(60,60,67,.45);font-size:17px;text-align:center;padding:16px}
@@ -233,7 +234,7 @@ const PTRC=['#ff8a3d','#ff4d4d','#ffc414','#22b35e','#3a86ff','#8b5cf6','#ec4899
 const TOOLS=[['fueller','Füller',3,12],['kuli','Kugelschreiber',2.5,12],['blei','Bleistift',2.5,10],['marker','Textmarker',16,40],['kreide','Kreide',6,20],['radierer','Radierer',24,100]];
 const BGS=[['kariert','Kariert','#ffffff'],['liniert','Liniert','#ffffff'],['punkte','Punkte','#ffffff'],['blanko','Blanko','#ffffff'],['whiteboard','Whiteboard','#fbfbf9'],['tafel','Tafel','#23362d']];
 const FMTS={a4h:[794,1123,'A4 hoch'],a4q:[1123,794,'A4 quer'],w169:[1280,720,'16:9']};
-const GAP=28,MAXPX=4e6,MAXCACHE=8,HISTMAX=300,M=16;
+const GAP=28,MAXPX=4e6,MAXCACHE=6,HISTMAX=300,M=16;
 const SKEY='lernvideo-tafel-einstellungen',OLDKEY='lernvideo-tafel-v1';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -258,9 +259,9 @@ const errText=e=>e&&(e.name==='QuotaExceededError'||/quota/i.test(e.message||'')
 
 /* ================= Speicher (IndexedDB) ================= */
 const DB={db:null,ok:false};
-function dbOpen(){return new Promise(res=>{let r;try{if(!window.indexedDB)return res(false);r=indexedDB.open('lernvideo-tafel',1)}catch(e){return res(false)}
+function dbOpen(){return new Promise(res=>{let r;try{if(!window.indexedDB)return res(false);r=indexedDB.open('lernvideo-tafel',2)}catch(e){return res(false)}
   const to=setTimeout(()=>res(false),4000);
-  r.onupgradeneeded=()=>{const d=r.result;for(const n of ['meta','books','blobs'])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:'id'})};
+  r.onupgradeneeded=()=>{const d=r.result;for(const n of ['meta','books','blobs'])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:'id'});if(!d.objectStoreNames.contains('pages'))d.createObjectStore('pages',{keyPath:'k'})};
   r.onsuccess=()=>{clearTimeout(to);DB.db=r.result;DB.ok=true;DB.db.onversionchange=()=>DB.db.close();res(true)};
   r.onerror=r.onblocked=()=>{clearTimeout(to);res(false)}})}
 function idb(stores,mode,fn){return new Promise((res,rej)=>{try{const t=DB.db.transaction(stores,mode);let out;const r=fn(t);t.oncomplete=()=>res(r&&'result' in r?r.result:out);t.onerror=t.onabort=()=>rej(t.error||new Error('Speichern abgebrochen'))}catch(e){rej(e)}})}
@@ -271,11 +272,18 @@ const dbDel=(s,id)=>idb(s,'readwrite',t=>t.objectStore(s).delete(id));
 
 let saveT=0,dirty=false,saving=false,failT=0;
 function setStatus(k){const el=$('save');el.className=k==='err'?'err':k==='mem'?'mem':'';el.textContent={ok:'Gespeichert',pending:'Speichert…',saving:'Speichert…',err:'Nicht gespeichert!',mem:'Nur im Speicher'}[k]}
-function markDirty(){dirty=true;if(!DB.ok){setStatus('mem');return}setStatus('pending');clearTimeout(saveT);saveT=setTimeout(saveNow,600)}
+/* Speichern: verzögert, nie während eines Strichs, im Leerlauf. Nur geänderte Seiten werden geschrieben (Store "pages"). */
+const savedRefs=new Map();
+const idle=f=>window.requestIdleCallback?requestIdleCallback(f,{timeout:1500}):setTimeout(f,30);
+function markDirty(){dirty=true;if(!DB.ok){setStatus('mem');return}setStatus('pending');clearTimeout(saveT);saveT=setTimeout(schedSave,900)}
+function schedSave(){if(act){saveT=setTimeout(schedSave,400);return}idle(()=>{if(act){saveT=setTimeout(schedSave,400);return}saveNow()})}
 async function saveNow(){clearTimeout(saveT);if(!dirty||!book)return;if(!DB.ok){setStatus('mem');return}if(saving){saveT=setTimeout(saveNow,300);return}
   saving=true;dirty=false;setStatus('saving');
-  const rec={id:book.id,pages:book.pages},meta={id:book.id,title:book.title,created:book.created,updated:Date.now(),count:book.pages.length,cover:coverFn()};
-  try{await idb(['books','meta'],'readwrite',t=>{t.objectStore('books').put(rec);t.objectStore('meta').put(meta)});book.updated=meta.updated;banner('save',null);setStatus(dirty?'pending':'ok');afterSave()}
+  const bid=book.id,order=book.pages.map(p=>p.id),changed=book.pages.filter(p=>savedRefs.get(p.id)!==p),removed=[...savedRefs.keys()].filter(id=>!order.includes(id));
+  const meta={id:bid,title:book.title,created:book.created,updated:Date.now(),count:book.pages.length,cover:coverFn()};
+  try{await idb(['books','meta','pages'],'readwrite',t=>{const P=t.objectStore('pages');for(const p of changed)P.put({...p,k:bid+'/'+p.id});for(const id of removed)P.delete(bid+'/'+id);t.objectStore('books').put({id:bid,v:2,order});t.objectStore('meta').put(meta)});
+    if(book&&book.id===bid){for(const p of changed)savedRefs.set(p.id,p);for(const id of removed)savedRefs.delete(id)}
+    book.updated=meta.updated;banner('save',null);setStatus(dirty?'pending':'ok');afterSave()}
   catch(e){dirty=true;setStatus('err');banner('save','Nicht gespeichert! '+errText(e)+' Bitte eine Sicherung exportieren, bevor du weiterarbeitest.');clearTimeout(failT);failT=setTimeout(saveNow,5000)}
   saving=false;if(dirty&&!failT)saveT=setTimeout(saveNow,600)}
 let afterSave=()=>{},coverFn=()=>book.cover||null;
@@ -364,8 +372,8 @@ function drawPaper(ctx,p){const bc=bgColor(p.bg);ctx.fillStyle=bc;ctx.fillRect(0
   if(p.bg==='punkte'){for(let x=g;x<p.w;x+=g)for(let y=g;y<p.h;y+=g)ctx.fillRect(x-1.1,y-1.1,2.2,2.2)}}
 function drawImgEl(ctx,e){const im=getImg(e.b);if(im)ctx.drawImage(im,e.x,e.y,e.w,e.h);else{ctx.fillStyle='rgba(120,120,130,.12)';ctx.fillRect(e.x,e.y,e.w,e.h)}}
 let drawTextEl=()=>{};
-function drawPageContent(ctx,p,skip,clip){const bgc=bgColor(p.bg);drawPaper(ctx,p);
-  if(p.pdf){const im=getImg(p.pdf);if(im)ctx.drawImage(im,0,0,p.w,p.h)}
+function drawBackground(ctx,p){drawPaper(ctx,p);if(p.pdf){const im=getImg(p.pdf);if(im)ctx.drawImage(im,0,0,p.w,p.h)}}
+function drawPageContent(ctx,p,skip,clip,noBg){const bgc=bgColor(p.bg);if(!noBg)drawBackground(ctx,p);
   const vis=e=>!(skip&&skip.has(e.id))&&(!clip||hitRect(bbox(e),clip));
   for(const e of p.els)if(e.k==='i'&&vis(e))drawImgEl(ctx,e);
   for(const e of p.els)if(e.k==='s'&&e.t==='marker'&&vis(e))drawStroke(ctx,e,bgc);
@@ -373,21 +381,26 @@ function drawPageContent(ctx,p,skip,clip){const bgc=bgColor(p.bg);drawPaper(ctx,
   for(const e of p.els)if(e.k==='t'&&vis(e))drawTextEl(ctx,e)}
 
 /* ================= Canvas, Seiten-Cache ================= */
-const stage=$('stage'),view=$('view'),live=$('live'),liveM=$('liveM'),vx=view.getContext('2d'),lx=live.getContext('2d'),mx=liveM.getContext('2d');
+/* Live-Ebenen mit "desynchronized": weniger Verzögerung zwischen Stift und Bild (wo der Browser es kann) */
+const stage=$('stage'),view=$('view'),live=$('live'),liveM=$('liveM'),vx=view.getContext('2d'),lx=live.getContext('2d',{desynchronized:true}),mx=liveM.getContext('2d',{desynchronized:true});
 const caches=new Map();let frame=0,raf=0,skipIds=null,skipKey='';
 let overlay=()=>{};
 function invalidateAll(){for(const c of caches.values())c.ref=null}
 function requestDraw(){if(!raf)raf=requestAnimationFrame(drawView)}
 function drawNow(){if(raf){cancelAnimationFrame(raf);raf=0}drawView()}
-function cacheScale(p){return Math.min(cam.z*dpr,Math.sqrt(MAXPX/(p.w*p.h)))}
-function renderCache(c,p,S){const w=Math.max(1,Math.ceil(p.w*S)),h=Math.max(1,Math.ceil(p.h*S));if(c.cv.width!==w||c.cv.height!==h){c.cv.width=w;c.cv.height=h}const ctx=c.cv.getContext('2d');ctx.setTransform(S,0,0,S,0,0);ctx.clearRect(0,0,p.w,p.h);drawPageContent(ctx,p,skipIds);c.ref=p;c.s=S;c.skip=skipKey}
+/* Die Seite, auf der man gerade schreibt, bekommt einen scharfen Zwischenspeicher (bis 12 Mio. Pixel), die anderen kleinere */
+const MAXPX_CUR=12e6;
+function cacheScale(p,cur){return Math.min(cam.z*dpr,Math.sqrt((cur?MAXPX_CUR:MAXPX)/(p.w*p.h)))}
+/* Zwischenspeicher enthält nur die Inhalte (durchsichtig); Papier und PDF zeichnet drawView darunter */
+function renderCache(c,p,S){const w=Math.max(1,Math.ceil(p.w*S)),h=Math.max(1,Math.ceil(p.h*S));if(c.cv.width!==w||c.cv.height!==h){c.cv.width=w;c.cv.height=h}const ctx=c.cv.getContext('2d');ctx.setTransform(S,0,0,S,0,0);ctx.clearRect(0,0,p.w,p.h);drawPageContent(ctx,p,skipIds,null,true);c.ref=p;c.s=S;c.skip=skipKey}
 function drawView(){raf=0;if(!W||!book)return;frame++;const z=cam.z,k=z*dpr;
   vx.setTransform(1,0,0,1,0,0);vx.clearRect(0,0,view.width,view.height);vx.imageSmoothingQuality='high';
-  const y0=cam.y,y1=cam.y+H/z;
+  const y0=cam.y,y1=cam.y+H/z,ci=curIndex();
   for(let i=0;i<lay.length;i++){const L=lay[i];if(L.top>y1||L.top+L.h<y0)continue;const p=book.pages[i];
     const sx=(L.left-cam.x)*k,sy=(L.top-cam.y)*k,sw=L.w*k,sh=L.h*k;
     vx.save();vx.shadowColor='rgba(0,0,0,.16)';vx.shadowBlur=10*dpr;vx.shadowOffsetY=2*dpr;vx.fillStyle=bgColor(p.bg);vx.fillRect(sx,sy,sw,sh);vx.restore();
-    const S=cacheScale(p);let c=caches.get(p.id);if(!c){c={cv:document.createElement('canvas'),ref:null,s:0};caches.set(p.id,c)}
+    vx.save();vx.beginPath();vx.rect(sx,sy,sw,sh);vx.clip();vx.setTransform(k,0,0,k,sx,sy);drawBackground(vx,p);vx.restore();
+    const S=cacheScale(p,i===ci);let c=caches.get(p.id);if(!c){c={cv:document.createElement('canvas'),ref:null,s:0};caches.set(p.id,c)}
     if(c.ref!==p||c.skip!==skipKey||!c.cv.width||(!moving&&Math.abs(c.s-S)/S>.15))renderCache(c,p,S);
     c.used=frame;vx.drawImage(c.cv,sx,sy,sw,sh);
     if(!moving&&S<k*.85){const vr={x:Math.max(0,cam.x-L.left),y:Math.max(0,cam.y-L.top)};vr.w=Math.min(L.w,cam.x-L.left+W/z)-vr.x;vr.h=Math.min(L.h,cam.y-L.top+H/z)-vr.y;
@@ -396,9 +409,12 @@ function drawView(){raf=0;if(!W||!book)return;frame++;const z=cam.z,k=z*dpr;
   if(caches.size>MAXCACHE){const old=[...caches.entries()].filter(([,c])=>c.used!==frame).sort((a,b)=>a[1].used-b[1].used);while(caches.size>MAXCACHE&&old.length){const [id,c]=old.shift();c.cv.width=0;caches.delete(id)}}
   updPager()}
 /* Neuer Strich: direkt in den Cache dazuzeichnen, wenn die Reihenfolge stimmt */
-function appendToCache(oldP,newP,s){const c=caches.get(oldP.id);if(!c||c.ref!==oldP||c.skip!==skipKey)return;
-  const above=s.t==='marker'?oldP.els.some(e=>e.k==='t'||(e.k==='s'&&e.t!=='marker')):oldP.els.some(e=>e.k==='t');if(above)return;
-  const ctx=c.cv.getContext('2d');ctx.setTransform(c.s,0,0,c.s,0,0);ctx.save();ctx.beginPath();ctx.rect(0,0,newP.w,newP.h);ctx.clip();drawStroke(ctx,s,bgColor(newP.bg));ctx.restore();c.ref=newP}
+/* Textmarker auf einer Seite mit Schrift: mit "destination-over" HINTER die vorhandene Schrift malen (geht, weil Papier nicht im Zwischenspeicher liegt) */
+function appendToCache(oldP,newP,s){const c=caches.get(oldP.id);if(!c||c.ref!==oldP||c.skip!==skipKey)return false;
+  const hasText=oldP.els.some(e=>e.k==='t'),hasInk=oldP.els.some(e=>e.k==='s'&&e.t!=='marker'),hasImg=oldP.els.some(e=>e.k==='i');
+  let mode=null;if(s.t==='marker'){if(!hasInk&&!hasText)mode='source-over';else if(!hasImg)mode='destination-over'}else if(!hasText)mode='source-over';
+  if(!mode)return false;
+  const ctx=c.cv.getContext('2d');ctx.setTransform(c.s,0,0,c.s,0,0);ctx.save();ctx.globalCompositeOperation=mode;ctx.beginPath();ctx.rect(0,0,newP.w,newP.h);ctx.clip();drawStroke(ctx,s,bgColor(newP.bg));ctx.restore();c.ref=newP;return true}
 
 let lastPg='';
 function updPager(){const i=curIndex(),t=(i+1)+'/'+book.pages.length;if(t!==lastPg){lastPg=t;$('pnum').textContent=t}
@@ -438,7 +454,7 @@ function startAct(e){const r=stage.getBoundingClientRect(),{sx,sy}=local(e,r),w=
   const s={id:'s'+uid(),k:'s',t:st.tool,c:st.color,w:st.sizes[st.tool],st:(st.tool==='kuli'||st.tool==='marker')?st.style:'solid',pr:st.pressure&&st.tool!=='marker'&&st.tool!=='kreide',seed:(Math.random()*2e9|0)+1,pts:[[rd(w.x-L.left),rd(w.y-L.top),pres(e)]]};
   act={type:'draw',id:e.pointerId,ptype:e.pointerType,r,pi,s,n:1,rng:rnd(s.seed),t0:performance.now()};
   const p=book.pages[pi],ctx=s.t==='marker'?mx:lx;act.ctx=ctx;act.bgc=bgColor(p.bg);
-  liveM.style.mixBlendMode=p.bg==='tafel'?'normal':'multiply';
+  if(s.t==='marker'){liveM.style.mixBlendMode=p.bg==='tafel'?'normal':'multiply';liveM.style.visibility='visible'}
   ctx.save();ctx.setTransform(cam.z*dpr,0,0,cam.z*dpr,(L.left-cam.x)*cam.z*dpr,(L.top-cam.y)*cam.z*dpr);ctx.beginPath();ctx.rect(0,0,p.w,p.h);ctx.clip();
   if(isFull(s))fullPath(ctx,s,1);else if(s.t!=='kreide')tap(ctx,s,act.bgc,1);
   try{live.setPointerCapture(e.pointerId)}catch(_){}showPtr(e)}
@@ -453,7 +469,7 @@ function moveAct(e){const a=act;showPtr(e);
 function liveFrame(){const a=act;if(!a||a.type!=='draw')return;a.raf=0;const s=a.s,ctx=a.ctx;
   if(isFull(s)){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,live.width,live.height);ctx.restore();fullPath(ctx,s,1)}
   else{pieces(ctx,s,a.n,s.pts.length,a.rng,a.bgc);a.n=s.pts.length}}
-function clearLive(ctx){ctx.restore();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,live.width,live.height)}
+function clearLive(ctx){ctx.restore();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,live.width,live.height);if(ctx===mx){liveM.style.visibility='hidden';liveM.style.mixBlendMode='normal'}}
 let finishStroke=s=>s,moveHook=()=>{},beforeAct=()=>{};/* Phase 2: Formerkennung, Text */
 function endAct(cancel){const a=act;if(!a)return;act=null;if(a.raf)cancelAnimationFrame(a.raf);hidePtr(450);
   if(a.type==='erase'){hideErc();if(book.pages!==a.before)pushHist(a.before,book.pages,book.pages[a.lpi??curIndex()].id);ui();return}
@@ -844,7 +860,7 @@ $('ovPdf').onclick=()=>{pdfMode='insert';$('pdfFile').click()};
 
 /* Bibliothek */
 async function listMetas(){if(!DB.ok)return[{id:book.id,title:book.title,updated:book.updated||Date.now(),count:book.pages.length,cover:book.cover}];return(await dbAll('meta')).sort((a,b)=>b.updated-a.updated)}
-async function openLib(){closePop();clearSel();if(editing)commitEdit();closeOverview();$('lib').hidden=false;await saveNow();await renderLib()}
+async function openLib(){closePop();clearSel();if(editing)commitEdit();closeOverview();$('lib').hidden=false;if(coverRef!==book.pages[0]&&DB.ok){coverForce=true;dirty=true}await saveNow();await renderLib()}
 function closeLib(){$('lib').hidden=true}
 async function renderLib(){let ms=[];try{ms=await listMetas()}catch(e){banner('db','Bibliothek nicht lesbar: '+errText(e))}
   const df=new Intl.DateTimeFormat('de-DE',{dateStyle:'medium',timeStyle:'short'});
@@ -860,25 +876,26 @@ async function newBookDlg(){let bg='kariert',fmt='a4h';const n=(await listMetas(
   if(!r)return;await saveNow();const b=newBook(r.value.trim()||'Notizbuch',bg,fmt);inkForBg('',bg);await openBook(b);markDirty();await saveNow();closeLib()}
 async function renameBook(id){const m=(await listMetas()).find(x=>x.id===id);if(!m)return;const r=await dialog({title:'Notizbuch umbenennen',ok:'Speichern',body:`<input type="text" id="dlgIn" value="${esc(m.title)}" aria-label="Titel">`});
   const t=r&&r.value.trim();if(!t)return;try{if(id===book.id){book.title=t;markDirty();await saveNow()}else await dbPut('meta',{...m,title:t})}catch(e){banner('db','Umbenennen fehlgeschlagen: '+errText(e))}ui();renderLib()}
-async function dupBook(id){await saveNow();try{const src=id===book.id?{pages:book.pages}:await dbGet('books',id),m=(await listMetas()).find(x=>x.id===id),nid='n'+uid(),now=Date.now();
-  await idb(['books','meta'],'readwrite',t=>{t.objectStore('books').put({id:nid,pages:src.pages});t.objectStore('meta').put({...m,id:nid,title:m.title+' (Kopie)',created:now,updated:now})});toast('Kopie angelegt');renderLib()}catch(e){banner('db','Duplizieren fehlgeschlagen: '+errText(e))}}
+async function dupBook(id){await saveNow();try{const src=id===book.id?{pages:book.pages}:await readPages(id),m=(await listMetas()).find(x=>x.id===id),nid='n'+uid(),now=Date.now();
+  await idb(['books','meta','pages'],'readwrite',t=>{const P=t.objectStore('pages');for(const p of src.pages)P.put({...p,k:nid+'/'+p.id});t.objectStore('books').put({id:nid,v:2,order:src.pages.map(p=>p.id)});t.objectStore('meta').put({...m,id:nid,title:m.title+' (Kopie)',created:now,updated:now})});toast('Kopie angelegt');renderLib()}catch(e){banner('db','Duplizieren fehlgeschlagen: '+errText(e))}}
 async function delBook(id){const ms=await listMetas(),m=ms.find(x=>x.id===id);if(!m)return;
   const ok=await dialog({title:'Notizbuch löschen?',body:`<p>„${esc(m.title)}“ wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p>`,ok:'Löschen',danger:true});if(!ok)return;
   try{if(id===book.id){clearTimeout(saveT);dirty=false}
-    if(DB.ok)await idb(['books','meta'],'readwrite',t=>{t.objectStore('books').delete(id);t.objectStore('meta').delete(id)});
+    if(DB.ok)await idb(['books','meta','pages'],'readwrite',t=>{t.objectStore('books').delete(id);t.objectStore('meta').delete(id);t.objectStore('pages').delete(IDBKeyRange.bound(id+'/',id+'/￿'))});
     if(id===book.id){const rest=ms.filter(x=>x.id!==id);let b=null;if(rest.length&&DB.ok)b=await loadBook(rest[0].id);if(b)await openBook(b);else{await openBook(newBook('Meine Tafel','kariert','a4h'));markDirty();await saveNow()}}
     delete st.pos[id];saveSettings();renderLib();cleanupBlobs()}catch(e){banner('db','Löschen fehlgeschlagen: '+errText(e))}}
 async function expBook(id){try{const b=id===book.id?book:await loadBook(id);if(b)await doExport('json',b)}catch(e){banner('dl','Export fehlgeschlagen: '+errText(e),'warn')}}
 async function cleanupBlobs(){if(!DB.ok)return;try{const used=new Set(),add=pages=>{for(const p of pages||[])for(const id of blobIds(p))used.add(id)};
-  for(const b of await dbAll('books'))if(b.id!==book.id)add(b.pages);add(book.pages);for(const h of [...hist,...fut]){add(h.a);add(h.b)}if(clipboard)for(const e of clipboard.els)if(e.k==='i')used.add(e.b);
+  for(const b of await dbAll('books'))if(b.id!==book.id&&b.pages)add(b.pages);for(const pg of await dbAll('pages'))if(!pg.k.startsWith(book.id+'/'))add([pg]);add(book.pages);for(const h of [...hist,...fut]){add(h.a);add(h.b)}if(clipboard)for(const e of clipboard.els)if(e.k==='i')used.add(e.b);
   const keys=await idb('blobs','readonly',t=>t.objectStore('blobs').getAllKeys());for(const k of keys)if(!used.has(k)&&!sessionBlobs.has(k)){await dbDel('blobs',k);BL.delete(k)}}catch(e){}}
 $('libBtn').onclick=openLib;$('libClose').onclick=closeLib;$('libNew').onclick=newBookDlg;
 $('libPdf').onclick=()=>{pdfMode='new';$('pdfFile').click()};$('libJson').onclick=()=>$('jsonFile').click();
 
 /* Cover für die Bibliothek (gedrosselt beim Speichern) */
 /* nur neu, wenn sich Seite 1 geändert hat; Speichern selbst ist schon verzögert */
-let coverRef=null;
-coverFn=()=>{const p=book.pages[0];if(p===coverRef&&book.cover)return book.cover;
+/* Cover höchstens alle 10 s neu (kostet Zeit), sofort wenn die Bibliothek geöffnet wird */
+let coverRef=null,coverT=0,coverForce=false;
+coverFn=()=>{const p=book.pages[0];if(p===coverRef&&book.cover)return book.cover;if(book.cover&&!coverForce&&Date.now()-coverT<10000)return book.cover;coverForce=false;coverT=Date.now();
   try{const S=240/p.w,c=document.createElement('canvas');c.width=240;c.height=Math.round(p.h*S);const ctx=c.getContext('2d');ctx.setTransform(S,0,0,S,0,0);drawPageContent(ctx,p);book.cover=c.toDataURL('image/jpeg',.7);c.width=0;coverRef=p}catch(e){}return book.cover||null};
 
 /* PDF-Import mit pdf.js (erst bei Bedarf laden, ohne fremden Worker) */
@@ -1013,9 +1030,14 @@ async function migrateOld(){let d;try{d=JSON.parse(localStorage.getItem(OLDKEY)|
   st.pos[b.id]=Math.min(d.cur||0,b.pages.length-1);return b}
 
 /* ================= Start ================= */
-async function openBook(b){if(!W){book=null;resize()}book=b;hist=[];fut=[];clearSel();for(const c of caches.values())c.cv.width=0;caches.clear();st.bookId=b.id;saveSettings();
+async function openBook(b){if(!W){book=null;resize()}book=b;savedRefs.clear();if(b._saved){for(const p of b.pages)savedRefs.set(p.id,p);delete b._saved}else if(b.pages&&DB.ok)setTimeout(()=>{if(book===b)markDirty()},0);hist=[];fut=[];clearSel();for(const c of caches.values())c.cv.width=0;caches.clear();st.bookId=b.id;saveSettings();
   userZoomed=false;relayout();cam.z=fitZ;cam.x=-W/2/cam.z;const i=clamp(st.pos[b.id]||0,0,b.pages.length-1);cam.y=lay[i].top-M/cam.z;clampCam();ui();drawNow()}
-async function loadBook(id){const rec=await dbGet('books',id),meta=await dbGet('meta',id);if(!rec||!meta)return null;return{id,title:meta.title,created:meta.created,updated:meta.updated,cover:meta.cover,pages:rec.pages}}
+/* Seiten eines Notizbuchs lesen: neues Format (eine Seite je Eintrag) oder altes (alle Seiten in einem Eintrag) */
+async function readPages(id,rec){rec=rec||await dbGet('books',id);if(!rec)return null;if(Array.isArray(rec.pages))return{pages:rec.pages,old:true};
+  const got=await idb('pages','readonly',t=>{const S=t.objectStore('pages'),out=[];for(const pid of rec.order||[]){const r=S.get(id+'/'+pid);r.onsuccess=()=>{if(r.result){const {k,...p}=r.result;out.push(p)}}}return{result:out}});
+  const byId=new Map(got.map(p=>[p.id,p]));return{pages:(rec.order||[]).map(pid=>byId.get(pid)).filter(Boolean),old:false}}
+async function loadBook(id){const rec=await dbGet('books',id),meta=await dbGet('meta',id);if(!rec||!meta)return null;const r=await readPages(id,rec);if(!r||!r.pages.length)return null;
+  return{id,title:meta.title,created:meta.created,updated:meta.updated,cover:meta.cover,pages:r.pages,_saved:!r.old}}
 let startHook=async()=>{};
 async function start(){loadSettings();applyTheme();const ok=await dbOpen();
   if(!ok){banner('db','Speichern ist in diesem Browser nicht möglich. Deine Arbeit bleibt nur, bis du die Seite schließt.','warn');setStatus('mem')}
@@ -1029,7 +1051,7 @@ async function start(){loadSettings();applyTheme();const ok=await dbOpen();
   await openBook(b);if(fresh){markDirty();saveNow()}else setStatus(ok?'ok':'mem');
   await startHook();
   window.__tafel={get book(){return book},get cam(){return{...cam}},get fitZ(){return fitZ},get lay(){return lay},get st(){return st},hist:()=>hist.length,fut:()=>fut.length,saveNow:()=>saveNow(),get dirty(){return dirty},
-    pageToClient(i,x,y){const r=stage.getBoundingClientRect(),L=lay[i];return{x:r.left+(L.left+x-cam.x)*cam.z,y:r.top+(L.top+y-cam.y)*cam.z}},scrollToPage,curIndex,DB};
+    pageToClient(i,x,y){const r=stage.getBoundingClientRect(),L=lay[i];return{x:r.left+(L.left+x-cam.x)*cam.z,y:r.top+(L.top+y-cam.y)*cam.z}},scrollToPage,curIndex,DB,setPagesForTest:np=>setPages(np),markDirtyForTest:()=>markDirty()};
 }
 ui();start().catch(e=>banner('js','Start fehlgeschlagen: '+errText(e)));
 }
