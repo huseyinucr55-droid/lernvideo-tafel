@@ -8,6 +8,14 @@ languageDetector.init({
 });
 
 export const getPreferredLanguage = () => {
+  // Lernvideo-Tafel: Deutsch als Standard, solange niemand im Menü eine andere Sprache gewählt hat
+  let stored: string | null = null;
+  try {
+    stored = window.localStorage.getItem("i18nextLng");
+  } catch {}
+  if (!stored) {
+    return languages.find((lang) => lang.code === "de-DE")?.code || defaultLang.code;
+  }
   const detectedLanguages = languageDetector.detect();
 
   const detectedLanguage = Array.isArray(detectedLanguages)

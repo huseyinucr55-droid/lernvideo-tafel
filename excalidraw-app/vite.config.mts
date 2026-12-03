@@ -144,7 +144,9 @@ export default defineConfig(({ mode }) => {
   // see `cacheMermaidChunks`). Populated at build time by `lazyChunksPlugin`.
   const mermaidChunkFileNames = new Set<string>();
   // https://vitejs.dev/config/
+  const BASE = process.env.VITE_APP_BASE || "/";
   return {
+    base: BASE,
     css: {
       preprocessorOptions: {
         scss: {
@@ -216,7 +218,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       Sitemap({
-        hostname: "https://excalidraw.com",
+        hostname: "https://huseyinucr55-droid.github.io",
         outDir: "build",
         exclude: ["/404"],
         changefreq: "monthly",
@@ -257,6 +259,7 @@ export default defineConfig(({ mode }) => {
           // To add a path, add it to APP_ROUTES.
           navigateFallbackAllowlist: [
             /^\/(\?|$)/,
+            new RegExp(`^${BASE}(\\?|$)`),
             ...Object.values(APP_ROUTES).map(
               (route) => new RegExp(`^${route}(\\?|$)`),
             ),
@@ -376,10 +379,9 @@ export default defineConfig(({ mode }) => {
           maximumFileSizeToCacheInBytes: 2.3 * 1024 ** 2, // 2.3MB
         },
         manifest: {
-          short_name: "Excalidraw",
-          name: "Excalidraw",
-          description:
-            "Excalidraw is a whiteboard tool that lets you easily sketch diagrams that have a hand-drawn feel to them.",
+          short_name: "Tafel",
+          name: "Lernvideo-Tafel",
+          description: "Whiteboard und Notiz-App für Lernvideos.",
           icons: [
             {
               src: "android-chrome-192x192.png",
@@ -402,8 +404,8 @@ export default defineConfig(({ mode }) => {
               type: "image/png",
             },
           ],
-          start_url: "/",
-          id: "excalidraw",
+          start_url: "./",
+          id: "lernvideo-tafel",
           display: "standalone",
           theme_color: "#121212",
           background_color: "#ffffff",
@@ -413,38 +415,6 @@ export default defineConfig(({ mode }) => {
               accept: {
                 "application/vnd.excalidraw+json": [".excalidraw"],
               },
-            },
-          ],
-          screenshots: [
-            {
-              src: "/screenshots/virtual-whiteboard.png",
-              type: "image/png",
-              sizes: "462x945",
-            },
-            {
-              src: "/screenshots/wireframe.png",
-              type: "image/png",
-              sizes: "462x945",
-            },
-            {
-              src: "/screenshots/illustration.png",
-              type: "image/png",
-              sizes: "462x945",
-            },
-            {
-              src: "/screenshots/shapes.png",
-              type: "image/png",
-              sizes: "462x945",
-            },
-            {
-              src: "/screenshots/collaboration.png",
-              type: "image/png",
-              sizes: "462x945",
-            },
-            {
-              src: "/screenshots/export.png",
-              type: "image/png",
-              sizes: "462x945",
             },
           ],
         },
