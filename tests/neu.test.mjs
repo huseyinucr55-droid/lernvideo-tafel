@@ -15,7 +15,7 @@ const server = http.createServer((req, res) => {
   if (!u.startsWith(BASE)) { res.writeHead(404); return res.end('nicht hier'); }
   u = u.slice(BASE.length) || 'index.html';
   let f = path.join(BUILD, u); if (!f.startsWith(path.normalize(BUILD))) { res.writeHead(403); return res.end(); }
-  if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(BUILD, 'index.html');
+  if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { if (path.extname(u)) { res.writeHead(404); return res.end('fehlt'); } f = path.join(BUILD, 'index.html'); }
   res.writeHead(200, { 'content-type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
