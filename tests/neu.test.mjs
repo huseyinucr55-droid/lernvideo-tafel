@@ -183,6 +183,82 @@ test('iPad: Stift schreibt sofort – auch mit aufliegender Hand und bei schnell
   ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
 });
 
+const penKit = async p => { const cdp = await p.ctx.newCDPSession(p);
+  const pen = (type, x, y, force = 0.5, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: buttons ?? (type === 'mouseReleased' ? 0 : 1), clickCount: 1, pointerType: 'pen', force });
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: 20 + i, radiusX: 6, radiusY: 6 })) });
+  return { pen, touch }; };
+const canvasShot = p => p.locator('canvas.excalidraw__canvas.static').screenshot();
+
+test('Strich ändert sich nach dem Abheben nicht (Füller, Pinsel, Stift mit Druck)', async () => {
+  const p = await open(IPAD_Q, 2, { hasTouch: true }); const { pen } = await penKit(p);
+  for (const [i, id] of ['fueller', 'pinsel', 'kuli'].entries()) {
+    await p.click(`[data-testid="toolbar-pen-${id}"]`);
+    const y = 300 + i * 120; await pen('mousePressed', 300, y, 0.4);
+    for (let k = 1; k <= 40; k++) await pen('mouseMoved', 300 + k * 10, y + Math.sin(k / 4) * 25, 0.3 + 0.5 * Math.sin(Math.PI * k / 40) + 0.2);
+    await wait(250); const vorher = (await p.evaluate(() => { const c = document.querySelectorAll('canvas.excalidraw__canvas'); return [...c].map(x => x.toDataURL()).join('|'); }));
+    const a = await p.screenshot({ clip: { x: 260, y: y - 60, width: 520, height: 120 } });
+    await pen('mouseReleased', 700, y + Math.sin(10) * 25, 0); await wait(400);
+    const b = await p.screenshot({ clip: { x: 260, y: y - 60, width: 520, height: 120 } });
+    const diff = await p.evaluate(async ([a, b]) => { const load = s => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + s; });
+      const [A, B] = await Promise.all([load(a), load(b)]); const c = document.createElement('canvas'); c.width = A.width; c.height = A.height; const x = c.getContext('2d');
+      x.drawImage(A, 0, 0); const da = x.getImageData(0, 0, c.width, c.height).data; x.clearRect(0, 0, c.width, c.height); x.drawImage(B, 0, 0); const db = x.getImageData(0, 0, c.width, c.height).data;
+      let n = 0; for (let j = 0; j < da.length; j += 4) if (Math.abs(da[j] - db[j]) > 60) n++; return n; }, [a.toString('base64'), b.toString('base64')]);
+    console.log(`         ${id}: ${diff} veränderte Pixel nach dem Abheben`); fs.writeFileSync(`${SHOTS}/abheben-${id}-vorher.png`, a); fs.writeFileSync(`${SHOTS}/abheben-${id}-nachher.png`, b);
+    ok(diff < 150, id + ': Strich verändert sich nach dem Abheben (' + diff + ' Pixel)');
+  }
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Stift schreibt, auch wenn Safari das Aufsetzen verschluckt', async () => {
+  const p = await open(IPAD_Q, 2, { hasTouch: true }); const { pen } = await penKit(p);
+  await p.click('[data-testid="toolbar-pen-fueller"]');
+  const n0 = (await scene(p)).length;
+  // nur Bewegungen mit Druck, kein „Aufsetzen“
+  await p.evaluate(() => { const c = document.querySelector('canvas.excalidraw__canvas.interactive'); const r = c.getBoundingClientRect();
+    const ev = (type, x, y, pr, b) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, pressure: pr, buttons: b, button: type === 'pointermove' ? -1 : 0 }));
+    for (let k = 0; k < 20; k++) ev('pointermove', 300 + k * 8, 300, 0.5, 1); ev('pointerup', 460, 300, 0, 0); window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, pointerType: 'pen', clientX: 460, clientY: 300 })); });
+  await wait(800); console.log('         Fehler:', p.errs.join(' | ').slice(0, 300));
+  ok((await scene(p)).length === n0 + 1, 'Kein Strich ohne Aufsetzen');
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('2 Finger tippen = Rückgängig, 3 Finger = Wiederholen; Hand/Zoomen lösen nichts aus', async () => {
+  const p = await open(IPAD_Q, 2, { hasTouch: true }); const { pen, touch } = await penKit(p);
+  await p.click('[data-testid="toolbar-pen-kuli"]');
+  for (const y of [300, 360]) { await pen('mousePressed', 300, y); for (let k = 1; k <= 12; k++) await pen('mouseMoved', 300 + k * 10, y); await pen('mouseReleased', 420, y); }
+  // direkt nach dem Schreiben: Tippen zählt nicht (könnte die Hand sein)
+  await touch('touchStart', [[600, 500], [680, 500]]); await wait(60); await touch('touchEnd', []); await wait(900);
+  const n = async () => (await scene(p)).length;
+  ok(await n() === 2, 'Tippen direkt nach dem Schreiben hat rückgängig gemacht');
+  await touch('touchStart', [[600, 500], [680, 500]]); await wait(60); await touch('touchEnd', []); await wait(700);
+  ok(await n() === 1, '2-Finger-Tippen hat nicht rückgängig gemacht: ' + await n());
+  await touch('touchStart', [[600, 500], [660, 520], [720, 500]]); await wait(60); await touch('touchEnd', []); await wait(700);
+  ok(await n() === 2, '3-Finger-Tippen hat nicht wiederholt: ' + await n());
+  // Zoomen mit 2 Fingern (Bewegung) = kein Rückgängig
+  await touch('touchStart', [[600, 500], [700, 500]]); for (let k = 1; k <= 8; k++) await touch('touchMove', [[600 - k * 8, 500], [700 + k * 8, 500]]); await touch('touchEnd', []); await wait(700);
+  ok(await n() === 2, 'Zoomen hat etwas rückgängig gemacht');
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Durchkritzeln löscht das Wort darunter, Rückgängig holt es zurück', async () => {
+  const p = await open(IPAD_Q, 2, { hasTouch: true }); const { pen } = await penKit(p);
+  await p.click('[data-testid="toolbar-pen-fueller"]');
+  // „Wort“: drei kurze Striche
+  for (const x of [300, 340, 380]) { await pen('mousePressed', x, 300); for (let k = 1; k <= 10; k++) await pen('mouseMoved', x + (k % 2) * 6, 300 + k * 4); await pen('mouseReleased', x, 340); }
+  // ein Strich weiter weg, der bleiben muss
+  await pen('mousePressed', 300, 500); for (let k = 1; k <= 12; k++) await pen('mouseMoved', 300 + k * 10, 500); await pen('mouseReleased', 420, 500);
+  await wait(400);
+  // Kritzeln über das Wort
+  await pen('mousePressed', 290, 320); for (let r = 0; r < 6; r++) for (let k = 0; k <= 10; k++) await pen('mouseMoved', r % 2 ? 400 - k * 11 : 290 + k * 11, 305 + (k % 3) * 8 + r * 2); await pen('mouseReleased', 300, 330);
+  await wait(900);
+  const left = (await scene(p)).filter(e => e.type === 'freedraw');
+  ok(left.length === 1, 'Nach dem Kritzeln übrig: ' + left.length + ' (erwartet: nur der entfernte Strich)');
+  await p.keyboard.press('Control+z'); await wait(600);
+  const back = (await scene(p)).filter(e => e.type === 'freedraw');
+  ok(back.length === 4, 'Rückgängig: erwartet Wort (3) + Strich (1) ohne Gekritzel, bekommen ' + back.length);
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
 test('Alles auswählen und löschen löscht wirklich alles (auf einmal)', async () => {
   const p = await open();
   for (let i = 0; i < 8; i++) await penStroke(p, PENS[i % 6], 300, 200 + i * 55, 800, 200 + i * 55, 10);
