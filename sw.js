@@ -1,7 +1,8 @@
 // Offline-Speicher der Lernvideo-Tafel.
 // Eigene Dateien: erst Netz (damit Updates sofort ankommen), sonst Zwischenspeicher.
 // pdf.js von cdnjs: einmal geladen, dann aus dem Zwischenspeicher.
-const VERSION = 'tafel-v1';
+const VERSION = 'tafel-v2';
+const NEU = new URL('./neu/', self.location).pathname; // Vorschau der neuen App: eigener Offline-Speicher, hier nicht anfassen
 const LIB = 'tafel-lib';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
@@ -21,6 +22,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith(NEU)) return;
   if (url.origin === self.location.origin) {
     e.respondWith(
       Promise.race([fetch(req), timeout(4000)])
