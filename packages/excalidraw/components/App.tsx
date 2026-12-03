@@ -4506,6 +4506,20 @@ class App extends React.Component<AppProps, AppState> {
       event.preventDefault();
     }
 
+    // Lernvideo-Tafel: Apple Pencil und Schreib-/Radierwerkzeuge öffnen beim
+    // schnellen Doppeltippen (z. B. i-Punkte) KEIN Textfeld
+    if (
+      Array.from(event.touches).some(
+        (t) => (t as any).touchType === "stylus",
+      ) ||
+      this.state.activeTool.type === "freedraw" ||
+      this.state.activeTool.type === "eraser"
+    ) {
+      didTapTwice = false;
+      clearTimeout(tappedTwiceTimer);
+      return;
+    }
+
     if (!didTapTwice) {
       didTapTwice = true;
 
@@ -7493,9 +7507,52 @@ class App extends React.Component<AppProps, AppState> {
     }
   }
 
+  // Lernvideo-Tafel: Handballen-Schutz. Solange der Stift aufliegt (und kurz
+  // danach) werden Berührungen mit Hand/Finger ignoriert; setzt der Stift auf,
+  // während die Hand schon aufliegt, gewinnt der Stift.
+  private tafelPenDown = false;
+  private tafelPenUntil = 0;
+
+  private tafelPalmGuard(event: React.PointerEvent<HTMLElement>): boolean {
+    if (event.pointerType === "pen") {
+      this.tafelPenDown = true;
+      const id = event.pointerId;
+      const end = (e: PointerEvent) => {
+        if (e.pointerId !== id) {
+          return;
+        }
+        this.tafelPenDown = false;
+        this.tafelPenUntil = performance.now() + 600;
+        window.removeEventListener("pointerup", end, true);
+        window.removeEventListener("pointercancel", end, true);
+      };
+      window.addEventListener("pointerup", end, true);
+      window.addEventListener("pointercancel", end, true);
+      // aufliegende Hand: Verschieben/Zoomen beenden, Stift zeichnet sofort
+      for (const pid of Array.from(gesture.pointers.keys())) {
+        if (pid !== event.pointerId) {
+          gesture.pointers.delete(pid);
+        }
+      }
+      gesture.lastCenter = gesture.initialDistance = gesture.initialScale = null;
+      if (this.pan.isActive()) {
+        this.pan.end();
+      }
+      return false;
+    }
+    return (
+      event.pointerType === "touch" &&
+      (this.state.penDetected || this.tafelPenDown) &&
+      (this.tafelPenDown || performance.now() < this.tafelPenUntil)
+    );
+  }
+
   private handleCanvasPointerDown = (
     event: React.PointerEvent<HTMLElement>,
   ) => {
+    if (this.tafelPalmGuard(event)) {
+      return;
+    }
     if (
       !this.isInteractionEnabled() &&
       !this.isToolSupported(this.state.activeTool.type)
