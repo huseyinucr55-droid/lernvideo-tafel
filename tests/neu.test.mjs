@@ -156,6 +156,44 @@ test('Kurze Punkte mit jedem Stift sind sichtbar und haben die eingestellte Grö
   ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
 });
 
+test('iPad: Stift schreibt sofort – auch mit aufliegender Hand und bei schnellen Doppelpunkten', async () => {
+  const p = await open(IPAD_Q, 2, { hasTouch: true });
+  const cdp = await p.ctx.newCDPSession(p);
+  const pen = (type, x, y, force = 0.5) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: 10 + i, radiusX: 25, radiusY: 25 })) });
+  const strich = async (x, y, n = 12) => { await pen('mousePressed', x, y); for (let k = 1; k <= n; k++) await pen('mouseMoved', x + k * 6, y + (k % 2) * 3); await pen('mouseReleased', x + n * 6, y); };
+  await p.click('[data-testid="toolbar-pen-fueller"]');
+  await strich(300, 220); await wait(300); // erster Stiftstrich: App erkennt den Apple Pencil
+  const n0 = (await scene(p)).length;
+  // 1) Hand liegt schon auf, dann schreibt der Stift
+  await touch('touchStart', [[700, 650]]); await strich(300, 300); await touch('touchEnd', []);
+  // 2) Stift schreibt, Hand landet mitten im Strich
+  await pen('mousePressed', 300, 380); for (let k = 1; k <= 4; k++) await pen('mouseMoved', 300 + k * 6, 380); await touch('touchStart', [[720, 660]]); for (let k = 5; k <= 12; k++) await pen('mouseMoved', 300 + k * 6, 380); await pen('mouseReleased', 372, 380); await touch('touchEnd', []);
+  // 3) Zwei schnelle Punkte (i-Punkte) direkt hintereinander, dann sofort weiterschreiben
+  for (const x of [300, 303]) { await pen('mousePressed', x, 460); await pen('mouseMoved', x + 1, 460); await pen('mouseReleased', x + 1, 460); }
+  await strich(330, 460);
+  // 4) Nach dem Stift: Finger malt nicht, sondern verschiebt
+  await touch('touchStart', [[600, 600]]); await touch('touchMove', [[650, 620]]); await touch('touchEnd', []);
+  await wait(800);
+  const els = (await scene(p)).filter(e => e.type === 'freedraw');
+  ok(!(await p.locator('textarea.excalidraw-wysiwyg').count()), 'Doppelpunkt hat ein Textfeld geöffnet');
+  ok(els.length - n0 === 5, 'Striche erwartet 5, bekommen ' + (els.length - n0));
+  const app = await p.evaluate(() => JSON.parse(localStorage.getItem('excalidraw-state') || '{}'));
+  ok((app.activeTool?.type ?? 'freedraw') === 'freedraw', 'Werkzeug gewechselt: ' + app.activeTool?.type);
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Alles auswählen und löschen löscht wirklich alles (auf einmal)', async () => {
+  const p = await open();
+  for (let i = 0; i < 8; i++) await penStroke(p, PENS[i % 6], 300, 200 + i * 55, 800, 200 + i * 55, 10);
+  await draw(p, 'r', 900, 200, 1100, 400, 6);
+  await wait(500);
+  await p.keyboard.press('v'); await p.keyboard.press('Control+a'); await wait(200); await p.keyboard.press('Delete'); await wait(1000);
+  const rest = (await scene(p)).length;
+  ok(rest === 0, 'Nach einmal Löschen noch übrig: ' + rest);
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
 test('Breite Stifte werden nicht abgeschnitten (keine Kästchen-Kanten)', async () => {
   const p = await open(PC, 2);
   await p.click('[data-testid="toolbar-pen-marker"]'); await p.click('.tafel-width[data-width="bold"]');
