@@ -110,6 +110,90 @@ test('Screenshots iPad hoch/quer und Computer', async () => {
   }
 });
 
+const scene = p => p.evaluate(() => { try { return JSON.parse(localStorage.getItem('excalidraw') || '[]').filter(e => !e.isDeleted); } catch { return []; } });
+const penStroke = async (p, pen, x0, y0, x1, y1, steps = 24) => { await p.click(`.tafel-pen[data-pen="${pen}"]`); await p.mouse.move(x0, y0); await p.mouse.down(); for (let k = 1; k <= steps; k++) await p.mouse.move(x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps + Math.sin(k / 2.5) * 14); await p.mouse.up(); await wait(150); };
+const PENS = ['kuli', 'fueller', 'pinsel', 'blei', 'kreide', 'marker'];
+
+test('Stiftleiste: immer sichtbar, Einstellungen direkt darunter', async () => {
+  const p = await open();
+  ok(await p.locator('.tafel-pen').count() === 6, 'Nicht 6 Stifte');
+  for (const t of ['r', 'v', 'o', 'p']) { await p.keyboard.press(t); await wait(150); ok(await p.locator('.tafel-pens__props').isVisible(), 'Einstellungen ausgeblendet bei Werkzeug ' + t); }
+  const a = await p.locator('.tafel-pens__row').boundingBox(), b = await p.locator('.tafel-pens__props').boundingBox(), tb = await p.locator('.App-toolbar').first().boundingBox();
+  ok(b.y > a.y + a.height - 1 && b.y - (a.y + a.height) < 14, 'Einstellungen nicht direkt unter den Stiften');
+  ok(!tb || a.y >= tb.y + tb.height - 1, 'Stiftleiste überdeckt die Excalidraw-Werkzeugleiste');
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Jeder Stift zeichnet; Stift = Excalidraw-Stift unverändert', async () => {
+  const p = await open();
+  for (const [i, pen] of PENS.entries()) await penStroke(p, pen, 300, 230 + i * 75, 900, 230 + i * 75);
+  await wait(1200); await p.screenshot({ path: `${SHOTS}/neu-stifte.png` }); const els = (await scene(p)).filter(e => e.type === 'freedraw');
+  ok(els.length === 6, 'Striche: ' + els.length + ' ' + els.map(e => (e.customData && e.customData.pen) + '@' + Math.round(e.y)).join(','));
+  ok(!els[0].customData, 'Stift hat Zusatzdaten – soll Excalidraw-Original sein');
+  ok(els.slice(1).map(e => e.customData && e.customData.pen).join() === PENS.slice(1).join(), 'Stiftart falsch: ' + els.map(e => e.customData && e.customData.pen));
+  await p.screenshot({ path: `${SHOTS}/neu-stifte.png` });
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Farbe und Stärke merkt sich jeder Stift einzeln (auch nach Neuladen)', async () => {
+  const p = await open();
+  await p.click('.tafel-pen[data-pen="fueller"]'); await p.click('.tafel-swatch[data-color="#e03131"]'); await p.click('.tafel-width[data-width="bold"]');
+  await p.click('.tafel-pen[data-pen="marker"]'); await p.click('.tafel-swatch[data-color="#8ce99a"]');
+  await p.click('.tafel-pen[data-pen="kuli"]');
+  ok(await p.locator('.tafel-swatch.is-on').getAttribute('data-color') === '#1e1e1e', 'Stift hat Füller-Farbe übernommen');
+  await p.reload({ waitUntil: 'networkidle' }); await p.waitForSelector('.tafel-pen'); await wait(800);
+  await p.click('.tafel-pen[data-pen="fueller"]');
+  ok(await p.locator('.tafel-swatch.is-on').getAttribute('data-color') === '#e03131', 'Füller-Farbe vergessen');
+  ok(await p.locator('.tafel-width.is-on').getAttribute('data-width') === 'bold', 'Füller-Stärke vergessen');
+  await penStroke(p, 'fueller', 300, 400, 600, 400);
+  await penStroke(p, 'marker', 300, 500, 600, 500); await wait(1000);
+  const els = (await scene(p)).filter(e => e.type === 'freedraw');
+  ok(els[0].strokeColor === '#e03131' && els[0].strokeWidth === 2, 'Füller-Strich: ' + els[0].strokeColor + ' ' + els[0].strokeWidth);
+  ok(els[1].strokeColor === '#8ce99a', 'Marker-Strich: ' + els[1].strokeColor);
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Textmarker liegt unter der Schrift', async () => {
+  const p = await open();
+  await p.click('.tafel-pen[data-pen="kuli"]'); await p.click('.tafel-width[data-width="bold"]');
+  await p.mouse.move(300, 400); await p.mouse.down(); await p.mouse.move(700, 400, { steps: 20 }); await p.mouse.up();
+  await p.click('.tafel-pen[data-pen="marker"]'); await p.click('.tafel-swatch[data-color="#ffd43b"]');
+  await p.mouse.move(300, 400); await p.mouse.down(); await p.mouse.move(700, 400, { steps: 20 }); await p.mouse.up(); await wait(500);
+  await p.keyboard.press('v'); await p.mouse.click(1100, 650); await wait(400);
+  const px = await p.evaluate(() => { const c = document.querySelector('canvas.excalidraw__canvas.static'); const x = c.getContext('2d'); const r = c.getBoundingClientRect(), k = c.width / r.width; return [...x.getImageData(500 * k - r.left * k, 400 * k - r.top * k, 1, 1).data]; });
+  ok(px[0] < 90 && px[1] < 90 && px[2] < 90, 'Schrift unter dem Marker verdeckt, Pixel: ' + px);
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Leuchtender Punkt folgt dem Stift und lässt sich einstellen', async () => {
+  const p = await open();
+  await p.click('.tafel-pen[data-pen="fueller"]');
+  await p.mouse.move(500, 450); await p.mouse.down(); await p.mouse.move(560, 470, { steps: 5 });
+  const st = await p.evaluate(() => { const e = document.querySelector('.tafel-ptr'); return { on: e.classList.contains('on'), t: e.style.transform }; });
+  ok(st.on && /560px.*470px/.test(st.t), 'Punkt nicht an der Stiftspitze: ' + JSON.stringify(st));
+  await p.mouse.up(); await wait(900);
+  ok(!(await p.evaluate(() => document.querySelector('.tafel-ptr').classList.contains('on'))), 'Punkt verschwindet nicht');
+  await p.click('[data-testid="tafel-punkt"]'); await p.click('text=Groß');
+  ok(/64px/.test(await p.evaluate(() => document.querySelector('.tafel-ptr').style.getPropertyValue('--s'))), 'Größe nicht übernommen');
+  await p.click('.tafel-punkt-pop input[type=checkbox] >> nth=0');
+  await p.mouse.move(500, 600); await p.mouse.down(); await p.mouse.move(540, 620, { steps: 4 });
+  ok(!(await p.evaluate(() => document.querySelector('.tafel-ptr').classList.contains('on'))), 'Punkt trotz Aus sichtbar');
+  await p.mouse.up();
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Tempo: langer Strich und volle Seite bleiben flüssig', async () => {
+  const p = await open(IPAD_Q, 2);
+  await p.evaluate(() => { window.__ft = []; let l = performance.now(); const f = t => { window.__ft.push(t - l); l = t; if (window.__ft.length < 100000) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  const PP = process.env.PERF_PENS ? process.env.PERF_PENS.split(',') : PENS; for (const [i0, pen] of [...PP, ...PP, ...PP, ...PP, ...PP, ...PP].slice(0, 6).entries()) for (let r = 0, i = i0; r < 4; r++) { await p.click(`.tafel-pen[data-pen="${pen}"]`); await p.mouse.move(80, 200 + (i * 4 + r) * 24); await p.mouse.down(); for (let k = 1; k <= 60; k++) await p.mouse.move(80 + k * 17, 200 + (i * 4 + r) * 24 + Math.sin(k / 2) * 9); await p.mouse.up(); }
+  const ft = await p.evaluate(() => window.__ft.slice(5)); ft.sort((a, b) => a - b);
+  const p95 = ft[Math.floor(ft.length * 0.95)];
+  console.log(`         Bildzeit p95 ${p95.toFixed(1)} ms, Bilder ${ft.length}`);
+  ok(p95 < 40, 'Ruckelt: p95 ' + p95.toFixed(1) + ' ms');
+  await p.screenshot({ path: `${SHOTS}/neu-stifte-ipad.png` });
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
 const filt = process.argv[2] || ''; let pass = 0, fail = 0;
 for (const t of T) { if (filt && !t.n.includes(filt)) continue; const t0 = Date.now();
   try { await t.f(); pass++; console.log(`  ok   ${t.n} (${Date.now() - t0} ms)`); } catch (e) { fail++; console.log(`  FEHLER ${t.n}\n         ${String(e.message).split('\n').join('\n         ')}`); } }
