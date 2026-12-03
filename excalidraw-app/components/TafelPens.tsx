@@ -9,7 +9,7 @@ import type { TafelPenId } from "@excalidraw/element";
 import "./TafelPens.scss";
 
 type WidthKey = "thin" | "medium" | "bold";
-type PenMem = { color: string; width: WidthKey };
+type PenMem = { color: string; width: WidthKey; opacity?: number };
 type Settings = {
   pen: TafelPenId;
   pens: Record<TafelPenId, PenMem>;
@@ -63,24 +63,12 @@ const load = (): Settings => {
   return DEFAULTS;
 };
 
-const penSVG = (id: TafelPenId, c: string) => {
-  const band = `<rect x="8" y="22" width="8" height="5" fill="${c}"/>`;
-  const S: Record<TafelPenId, string> = {
-    fueller: `<path d="M12 2l3.5 9h-7z" fill="#9aa0a8"/><path d="M12 5v5" stroke="#333" stroke-width="1"/><rect x="8" y="11" width="8" height="23" rx="2" style="fill:var(--tafel-penbody)"/>${band}`,
-    pinsel: `<path d="M12 1.5c2 2.5 2.6 5.5 2 9.5h-4c-.6-4 0-7 2-9.5z" fill="${c}"/><rect x="9.5" y="10.5" width="5" height="2.5" fill="#b9bcc4"/><rect x="8" y="13" width="8" height="21" rx="2" style="fill:var(--tafel-penbody)"/>${band}`,
-    kuli: `<path d="M12 2l3 9H9z" fill="#c9ccd2"/><circle cx="12" cy="3" r="1.2" fill="${c}"/><rect x="8" y="11" width="8" height="23" rx="2" fill="#f1f1f3" stroke="#d0d0d5"/>${band}`,
-    blei: `<path d="M12 2l4 9H8z" fill="#e8c28a"/><path d="M12 2l1.4 3.2h-2.8z" fill="${c}"/><rect x="8" y="11" width="8" height="23" fill="#f3c33c"/><path d="M10.7 11v23M13.3 11v23" stroke="#d9a51e"/>`,
-    marker: `<path d="M8 4l8-2v9H8z" fill="${c}" opacity=".85"/><rect x="7" y="11" width="10" height="23" rx="2" fill="#f4f4f6" stroke="#d0d0d5"/><rect x="7" y="22" width="10" height="5" fill="${c}" opacity=".85"/>`,
-    kreide: `<rect x="8" y="3" width="8" height="31" rx="4" fill="${c === "#1e1e1e" ? "#f4f2ea" : c}" stroke="rgba(0,0,0,.18)"/><path d="M8 9h8" stroke="rgba(0,0,0,.12)"/>`,
-  };
-  return `<svg viewBox="0 0 24 36">${S[id]}</svg>`;
-};
-
 export const TafelPens = () => {
   const api = useExcalidrawAPI();
   const [st, setSt] = useState<Settings>(load);
   const [active, setActive] = useState(false);
   const [punktOpen, setPunktOpen] = useState(false);
+  const [pressure, setPressure] = useState(true);
   const stRef = useRef(st);
   stRef.current = st;
   const applying = useRef(false);
@@ -102,9 +90,16 @@ export const TafelPens = () => {
     if (!api) {
       return;
     }
+    setPressure(api.getAppState().currentItemStrokeVariability !== "constant");
     return api.onChange((_els, app) => {
       const isPen = app.activeTool.type === "freedraw";
       setActive(isPen);
+      setPressure(app.currentItemStrokeVariability !== "constant");
+      // Excalidraws Seitenleiste beim Zeichnen ausblenden (alles ist in der Stiftleiste)
+      document.documentElement.classList.toggle(
+        "tafel-zeichnen",
+        isPen && !Object.keys(app.selectedElementIds).length,
+      );
       if (!isPen || applying.current) {
         return;
       }
@@ -112,8 +107,9 @@ export const TafelPens = () => {
       const m = s.pens[s.pen];
       const color = app.currentItemStrokeColor;
       const width = app.currentItemStrokeWidthKey as WidthKey;
-      if (m.color !== color || m.width !== width) {
-        save({ ...s, pens: { ...s.pens, [s.pen]: { color, width } } });
+      const opacity = app.currentItemOpacity;
+      if (m.color !== color || m.width !== width || (m.opacity ?? 100) !== opacity) {
+        save({ ...s, pens: { ...s.pens, [s.pen]: { color, width, opacity } } });
       }
     });
   }, [api]);
@@ -129,16 +125,27 @@ export const TafelPens = () => {
       appState: {
         currentItemStrokeColor: mem.color,
         currentItemStrokeWidthKey: mem.width,
-        currentItemOpacity: 100,
+        currentItemOpacity: mem.opacity ?? 100,
       } as any,
     });
     applying.current = false;
   };
   const choosePen = (pen: TafelPenId) => {
-    const n = { ...st, pen };
+    const n = { ...stRef.current, pen };
     save(n);
     apply(pen, n.pens[pen]);
   };
+  useEffect(() => {
+    const on = (e: Event) => choosePen((e as CustomEvent).detail);
+    window.addEventListener("tafel-pen", on);
+    return () => window.removeEventListener("tafel-pen", on);
+  });
+  const togglePressure = () =>
+    api?.updateScene({
+      appState: {
+        currentItemStrokeVariability: pressure ? "constant" : "variable",
+      } as any,
+    });
   const setMem = (patch: Partial<PenMem>) => {
     const mem = { ...st.pens[st.pen], ...patch };
     save({ ...st, pens: { ...st.pens, [st.pen]: mem } });
@@ -152,43 +159,11 @@ export const TafelPens = () => {
 
   return (
     <>
-      <div className="tafel-pens" role="toolbar" aria-label="Stifte">
-        <div className="tafel-pens__row">
-          {PENS.map(([id, name]) => (
-            <button
-              key={id}
-              type="button"
-              className={
-                "tafel-pen" + (active && st.pen === id ? " is-on" : "")
-              }
-              data-pen={id}
-              title={name}
-              aria-label={name}
-              aria-pressed={active && st.pen === id}
-              onClick={() => choosePen(id)}
-              dangerouslySetInnerHTML={{
-                __html: penSVG(id, st.pens[id].color),
-              }}
-            />
-          ))}
-          <span className="tafel-sep" />
-          <button
-            type="button"
-            className="tafel-punkt-btn"
-            data-testid="tafel-punkt"
-            aria-label="Punkt-Einstellungen"
-            title="Punkt beim Schreiben"
-            onClick={() => setPunktOpen((o) => !o)}
-          >
-            <span
-              className="tafel-punkt-dot"
-              style={{
-                background: st.punkt.on ? st.punkt.color : "transparent",
-              }}
-            />
-            Punkt
-          </button>
-        </div>
+      <div
+        className={"tafel-pens" + (active ? "" : " is-leise")}
+        role="toolbar"
+        aria-label="Stift-Einstellungen"
+      >
         <div className="tafel-pens__props" aria-label="Stift-Einstellungen">
           {pal.map((c) => (
             <button
@@ -224,6 +199,46 @@ export const TafelPens = () => {
               <i style={{ width: 4 + i * 5, height: 4 + i * 5, background: mem.color }} />
             </button>
           ))}
+          <span className="tafel-sep" />
+          <button
+            type="button"
+            className={"tafel-toggle" + (pressure ? " is-on" : "")}
+            aria-pressed={pressure}
+            title={pressure ? "Druck an" : "Druck aus"}
+            data-testid="tafel-druck"
+            onClick={togglePressure}
+          >
+            Druck
+          </button>
+          <label className="tafel-opacity" title="Deckkraft">
+            <span>Deckkraft</span>
+            <input
+              type="range"
+              min={10}
+              max={100}
+              step={10}
+              aria-label="Deckkraft"
+              value={mem.opacity ?? 100}
+              onChange={(e) => setMem({ opacity: +e.target.value })}
+            />
+          </label>
+          <span className="tafel-sep" />
+          <button
+            type="button"
+            className="tafel-punkt-btn"
+            data-testid="tafel-punkt"
+            aria-label="Punkt-Einstellungen"
+            title="Punkt beim Schreiben"
+            onClick={() => setPunktOpen((o) => !o)}
+          >
+            <span
+              className="tafel-punkt-dot"
+              style={{
+                background: st.punkt.on ? st.punkt.color : "transparent",
+              }}
+            />
+            Punkt
+          </button>
         </div>
         {punktOpen && (
           <div className="tafel-punkt-pop" role="dialog" aria-label="Punkt beim Schreiben">

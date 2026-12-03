@@ -1354,25 +1354,37 @@ const getTafelPenOutline = (
   element: ExcalidrawFreeDrawElement,
   o: (typeof TAFEL_PEN_STROKE)[keyof typeof TAFEL_PEN_STROKE],
 ): [number, number][] => {
-  const simulate = o.noPressure ? false : element.simulatePressure;
+  // „Druck“ aus (Excalidraw: constant) = jeder Stift exakt in der eingestellten Breite
+  const fixedWidth =
+    o.noPressure || element.strokeOptions?.variability === "constant";
+  const simulate = fixedWidth ? false : element.simulatePressure;
   const inputPoints = !element.points.length
     ? [[0, 0, 0.5]]
-    : o.noPressure
+    : fixedWidth
     ? element.points.map(([x, y]) => [x, y, 0.5])
     : simulate
     ? element.points
     : element.points.map(([x, y], i) => [x, y, element.pressures[i]]);
   const size = element.strokeWidth * o.size;
+  // Punkte und sehr kurze Striche ohne spitze Enden, sonst verschwinden sie
+  let length = 0;
+  for (let i = 1; i < element.points.length; i++) {
+    length += Math.hypot(
+      element.points[i][0] - element.points[i - 1][0],
+      element.points[i][1] - element.points[i - 1][1],
+    );
+  }
+  const tapers = length > size * (o.taperStart + o.taperEnd + 2);
   return getStroke(inputPoints as number[][], {
     simulatePressure: simulate,
     size,
     // Maus/Trackpad (simulierter Druck): Tempo statt Druck, daher sanfter
-    thinning: simulate ? o.thinning * 0.6 : o.thinning,
+    thinning: fixedWidth ? 0 : simulate ? o.thinning * 0.6 : o.thinning,
     smoothing: VARIABLE_WIDTH_FREEDRAW.SMOOTHING,
     streamline: o.streamline ?? getFreedrawStreamline(element),
     easing: (t) => Math.sin((t * Math.PI) / 2),
-    start: { taper: o.taperStart ? size * o.taperStart : 0, cap: true },
-    end: { taper: o.taperEnd ? size * o.taperEnd : 0, cap: true },
+    start: { taper: tapers && o.taperStart ? size * o.taperStart : 0, cap: true },
+    end: { taper: tapers && o.taperEnd ? size * o.taperEnd : 0, cap: true },
     last: true,
   }) as [number, number][];
 };

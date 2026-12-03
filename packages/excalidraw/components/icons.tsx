@@ -2618,3 +2618,69 @@ export const DragDropIcon = createIcon(
   </g>,
   tablerIconProps,
 );
+
+// Lernvideo-Tafel: Stift-Symbole im Excalidraw-Linienstil (24er Raster, Linie 1.25)
+const tafelIconProps: Opts = {
+  width: 24,
+  height: 24,
+  fill: "none",
+  stroke: "currentColor",
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+} as const;
+
+// Füller: Feder mit Schlitz und Luftloch
+export const TafelFuellerIcon = createIcon(
+  <g strokeWidth="1.25">
+    <path d="M13.5 7.5l3 3l-5 5.5l-6.5 3l3 -6.5z" />
+    <path d="M5 19l4.2 -4.2" />
+    <circle cx="10.2" cy="13.8" r="1" />
+    <path d="M13.5 7.5l2.5 -2.5a2.12 2.12 0 0 1 3 3l-2.5 2.5" />
+  </g>,
+  tafelIconProps,
+);
+
+// Pinselstift: Pinsel mit Spitze
+export const TafelPinselIcon = createIcon(
+  <g strokeWidth="1.25">
+    <path d="M3 21v-4a4 4 0 1 1 4 4h-4" />
+    <path d="M21 3a16 16 0 0 0 -12.8 10.2" />
+    <path d="M21 3a16 16 0 0 1 -10.2 12.8" />
+    <path d="M10.6 9a9 9 0 0 1 4.4 4.4" />
+  </g>,
+  tafelIconProps,
+);
+
+// Bleistift: Holzspitze, Mine, Kappe
+export const TafelBleistiftIcon = createIcon(
+  <g strokeWidth="1.25">
+    <path d="M15.5 4.5l4 4l-10.5 10.5l-5 1l1 -5z" />
+    <path d="M5.5 14.5l4 4" />
+    <path d="M13.5 6.5l4 4" />
+    <path d="M4.3 19.7l.4 -2.2l1.8 1.8z" fill="currentColor" />
+  </g>,
+  tafelIconProps,
+);
+
+// Kreide: Kreidestück mit etwas Staub
+export const TafelKreideIcon = createIcon(
+  <g strokeWidth="1.25">
+    <path d="M6.6 13.4l8.5 -8.5a2.83 2.83 0 0 1 4 4l-8.5 8.5a2.83 2.83 0 0 1 -4 -4z" />
+    <path d="M13 7l4 4" />
+    <path d="M4 20h.01" />
+    <path d="M7 20.5h.01" />
+    <path d="M3.5 17h.01" />
+  </g>,
+  tafelIconProps,
+);
+
+// Textmarker: schräge Spitze
+export const TafelMarkerIcon = createIcon(
+  <g strokeWidth="1.25">
+    <path d="M3 19h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+    <path d="M12.5 5.5l4 4" />
+    <path d="M4.5 13.5l4 4" />
+    <path d="M21 15v4h-8l4 -4z" />
+  </g>,
+  tafelIconProps,
+);

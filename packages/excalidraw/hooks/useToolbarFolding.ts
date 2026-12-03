@@ -13,7 +13,6 @@ export const TOOLBAR_FOLD_ORDER: readonly Extract<
   | "eraser"
   | "stickynote"
   | "text"
-  | "freedraw"
   | "line"
   | "arrow"
   | "ellipse"
@@ -23,7 +22,6 @@ export const TOOLBAR_FOLD_ORDER: readonly Extract<
   "eraser",
   "stickynote",
   "text",
-  "freedraw",
   "line",
   "arrow",
   "ellipse",

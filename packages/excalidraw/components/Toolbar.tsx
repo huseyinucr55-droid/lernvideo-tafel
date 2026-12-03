@@ -32,8 +32,7 @@ import {
   DiamondToolButton,
   EllipseToolButton,
   EraserToolButton,
-  FreedrawToolPopover,
-  FreedrawToolButton,
+  TafelPenToolButtons,
   getToolLetter,
   getToolShortcut,
   HandToolButton,
@@ -349,12 +348,8 @@ export const Toolbar = ({
         {shows("ellipse") && <EllipseToolButton {...toolProps} />}
         {shows("arrow") && <ArrowToolButton {...toolProps} />}
         {shows("line") && <LineToolButton {...toolProps} />}
-        {shows("freedraw") &&
-          (isCompactStylesPanel ? (
-            <FreedrawToolPopover {...toolProps} />
-          ) : (
-            <FreedrawToolButton {...toolProps} />
-          ))}
+        {/* Lernvideo-Tafel: Stifte klappen nie ins Menü */}
+        <TafelPenToolButtons {...toolProps} />
         {shows("text") && <TextToolButton {...toolProps} />}
         {shows("stickynote") && <StickyNoteToolButton {...toolProps} />}
         {shows("eraser") && <EraserToolButton {...toolProps} />}

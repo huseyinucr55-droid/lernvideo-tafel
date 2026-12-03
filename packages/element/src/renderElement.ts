@@ -62,7 +62,7 @@ import {
 import { getContainingFrame } from "./frame";
 import { getCornerRadius } from "./utils";
 
-import { ShapeCache } from "./shape";
+import { ShapeCache, getFreedrawMaxStrokeRadius } from "./shape";
 import {
   getStickyNoteFooter,
   getStickyNotePathCommands,
@@ -103,7 +103,11 @@ const isPendingImageElement = (
 const getCanvasPadding = (element: ExcalidrawElement) => {
   switch (element.type) {
     case "freedraw":
-      return element.strokeWidth * 12;
+      // Lernvideo-Tafel: breite Stifte (Textmarker, Kreide) nicht abschneiden
+      return Math.max(
+        element.strokeWidth * 12,
+        getFreedrawMaxStrokeRadius(element) + 4,
+      );
     case "text":
       return element.fontSize / 2;
     case "arrow":

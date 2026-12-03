@@ -277,5 +277,61 @@
 
 // Excalidraws Hinweistext unter die Stiftleiste schieben
 .excalidraw-app .excalidraw .HintViewer {
-  margin-top: 6.9rem;
+  margin-top: 3.9rem;
+}
+
+.tafel-pens {
+  top: 4.4rem;
+  transition: opacity 0.2s;
+
+  &.is-leise {
+    opacity: 0.55;
+  }
+}
+
+.tafel-pens__props {
+  padding: 4px 6px;
+}
+
+.tafel-toggle {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 0.875rem;
+
+  &.is-on {
+    background: var(--tafel-sel);
+    color: var(--tafel-acc);
+  }
+}
+
+.tafel-opacity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  font-size: 0.8125rem;
+  color: var(--tafel-mute);
+
+  input {
+    width: 84px;
+    accent-color: var(--tafel-acc);
+  }
+}
+
+.tafel-pens__props .tafel-punkt-btn {
+  margin-bottom: 0;
+}
+
+// Excalidraws Seitenleiste beim Zeichnen ausblenden – alles steht in der Stiftleiste
+html.tafel-zeichnen .excalidraw .selected-shape-actions-container {
+  display: none !important;
+}
+
+// Stift-Knöpfe in der Werkzeugleiste
+.excalidraw .tafel-pen-tool .ToolIcon__icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
 }

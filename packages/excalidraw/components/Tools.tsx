@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 
 import { KEYS, capitalizeString } from "@excalidraw/common";
 
+import { tafelPen } from "@excalidraw/element";
+
 import type { PointerType } from "@excalidraw/element/types";
 
 import { trackEvent } from "../analytics";
@@ -30,6 +32,11 @@ import {
   frameToolIcon,
   EmbedIcon,
   stickyNoteToolIcon,
+  TafelFuellerIcon,
+  TafelPinselIcon,
+  TafelBleistiftIcon,
+  TafelKreideIcon,
+  TafelMarkerIcon,
 } from "./icons";
 
 import { isToolButtonDisabled } from "./toolButtons";
@@ -468,5 +475,57 @@ export const FreedrawToolPopover = ({
       }}
       displayedOption={displayedOption}
     />
+  );
+};
+
+/**
+ * Lernvideo-Tafel: die Stifte direkt in der Werkzeugleiste (statt des einen
+ * Freihand-Knopfs). „Stift“ ist Excalidraws eigener Stift, unverändert.
+ * Die App-Oberfläche hört auf das Ereignis „tafel-pen“ und stellt Farbe und
+ * Stärke des gewählten Stifts wieder her.
+ */
+const TAFEL_PEN_BUTTONS = [
+  { id: "kuli", label: "Stift", icon: FreedrawIcon },
+  { id: "fueller", label: "Füller", icon: TafelFuellerIcon },
+  { id: "pinsel", label: "Pinselstift", icon: TafelPinselIcon },
+  { id: "blei", label: "Bleistift", icon: TafelBleistiftIcon },
+  { id: "kreide", label: "Kreide", icon: TafelKreideIcon },
+  { id: "marker", label: "Textmarker", icon: TafelMarkerIcon },
+] as const;
+
+export const TafelPenToolButtons = ({
+  app,
+  activeTool,
+}: ToolButtonComponentProps) => {
+  const current = tafelPen.current ?? "kuli";
+  return (
+    <>
+      {TAFEL_PEN_BUTTONS.map(({ id, label, icon }) => (
+        <IconButton
+          key={id}
+          className="tafel-pen-tool"
+          type="toggle"
+          icon={icon}
+          checked={activeTool.type === "freedraw" && current === id}
+          disabled={isToolButtonDisabled(app, "freedraw")}
+          title={id === "kuli" ? `${label} — P` : label}
+          keyBindingLabel={id === "kuli" ? "P" : undefined}
+          aria-label={label}
+          data-testid={`toolbar-pen-${id}`}
+          onSelect={({ pointerType }) => {
+            if (!app.state.penDetected && pointerType === "pen") {
+              app.togglePenMode(true);
+            }
+            tafelPen.current = id === "kuli" ? null : id;
+            window.dispatchEvent(
+              new CustomEvent("tafel-pen", { detail: id }),
+            );
+            if (app.state.activeTool.type !== "freedraw") {
+              app.setActiveTool({ type: "freedraw" });
+            }
+          }}
+        />
+      ))}
+    </>
   );
 };
