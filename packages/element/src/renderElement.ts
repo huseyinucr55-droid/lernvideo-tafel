@@ -1,5 +1,6 @@
 import rough from "roughjs/bin/rough";
 
+import { fillTafelPen, isTafelPen } from "./tafelPens";
 import {
   clamp,
   type GlobalPoint,
@@ -510,11 +511,25 @@ const drawElementOnCanvas = (
 
         for (const shape of shapes) {
           if (typeof shape === "string") {
-            context.fillStyle = applyDarkModeFilter(
+            const fill = applyDarkModeFilter(
               element.strokeColor,
               renderConfig.theme === THEME.DARK,
             );
-            context.fill(createPath(shape));
+            const path = createPath(shape);
+            if (
+              isTafelPen(element) &&
+              fillTafelPen(
+                context,
+                element,
+                path,
+                fill,
+                renderConfig.theme === THEME.DARK,
+              )
+            ) {
+              continue;
+            }
+            context.fillStyle = fill;
+            context.fill(path);
           } else {
             rc.draw(shape);
           }

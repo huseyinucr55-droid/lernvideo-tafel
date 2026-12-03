@@ -203,6 +203,7 @@ import {
   getBindingStrategyForDraggingBindingElementEndpoints,
   isNonDeletedElement,
 } from "@excalidraw/element";
+import { tafelPen } from "@excalidraw/element";
 
 import { History } from "@excalidraw/history";
 
@@ -8281,6 +8282,9 @@ class App extends React.Component<AppProps, AppState> {
       // pressures are only consumed when rendering a real-pressure stroke, so
       // skip persisting them while pressure is being simulated
       pressures: simulatePressure ? [] : [event.pressure],
+      ...(elementType === "freedraw" && tafelPen.current
+        ? { customData: { pen: tafelPen.current } }
+        : {}),
     });
 
     this.insertNewElement(element);

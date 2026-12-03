@@ -538,6 +538,14 @@ const renderElementToSvg = (
             ),
           );
           path.setAttribute("d", shape);
+          const tafelPen = (element as any).customData?.pen;
+          if (tafelPen === "marker") {
+            path.setAttribute("fill-opacity", "0.38");
+          } else if (tafelPen === "blei") {
+            path.setAttribute("fill-opacity", "0.6");
+          } else if (tafelPen === "kreide") {
+            path.setAttribute("fill-opacity", "0.8");
+          }
           wrapper.appendChild(path);
         } else {
           // background (Drawable)

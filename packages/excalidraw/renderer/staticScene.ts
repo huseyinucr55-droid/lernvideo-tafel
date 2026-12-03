@@ -466,7 +466,16 @@ const _renderStaticScene = ({
   };
 
   // Paint visible elements
-  visibleElements
+  // Lernvideo-Tafel: Textmarker liegen immer unter der Schrift
+  const isMarker = (el: any) =>
+    el.type === "freedraw" && el.customData?.pen === "marker";
+  const paintOrder = visibleElements.some(isMarker)
+    ? [
+        ...visibleElements.filter(isMarker),
+        ...visibleElements.filter((el) => !isMarker(el)),
+      ]
+    : visibleElements;
+  paintOrder
     .filter((el) => !isIframeLikeElement(el))
     .forEach((element) => {
       try {

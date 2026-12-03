@@ -1,0 +1,281 @@
+// Lernvideo-Tafel: Stiftleiste im Excalidraw-Look, Stifte wie in der bisherigen App.
+.tafel-pens {
+  --tafel-bar: #ffffff;
+  --tafel-line: #e3e3e9;
+  --tafel-ink: #1b1b1f;
+  --tafel-mute: #6b6b74;
+  --tafel-sel: #e0dfff;
+  --tafel-acc: #6965db;
+  --tafel-penbody: #2b2b30;
+  --tafel-shadow: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.08),
+    0 4px 16px rgba(0, 0, 0, 0.07);
+
+  position: fixed;
+  top: 4.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-family: Assistant, system-ui, sans-serif;
+  color: var(--tafel-ink);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.excalidraw-app:has(.excalidraw.theme--dark) .tafel-pens {
+  --tafel-bar: #232329;
+  --tafel-line: #3b3b45;
+  --tafel-ink: #ececf1;
+  --tafel-mute: #a3a3b0;
+  --tafel-sel: #403e6a;
+  --tafel-acc: #a8a5ff;
+  --tafel-penbody: #8a8a98;
+  --tafel-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 4px 18px rgba(0, 0, 0, 0.45);
+}
+
+.tafel-pens__row,
+.tafel-pens__props {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  background: var(--tafel-bar);
+  border-radius: 12px;
+  box-shadow: var(--tafel-shadow);
+}
+
+.tafel-pens__row {
+  align-items: flex-end;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.tafel-pen {
+  width: 40px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 8px 8px 0 0;
+
+  svg {
+    width: 24px;
+    height: 36px;
+    display: block;
+    transform: translateY(8px);
+    transition: transform 0.15s ease;
+  }
+
+  &:hover svg {
+    transform: translateY(4px);
+  }
+
+  &.is-on {
+    background: var(--tafel-sel);
+
+    svg {
+      transform: translateY(0);
+    }
+  }
+}
+
+.tafel-sep {
+  width: 1px;
+  height: 24px;
+  margin: 0 6px;
+  background: var(--tafel-line);
+  align-self: center;
+}
+
+.tafel-punkt-btn {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--tafel-line);
+  border-radius: 16px;
+  background: none;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.tafel-punkt-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.15);
+}
+
+.tafel-swatch {
+  width: 26px;
+  height: 26px;
+  margin: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+  flex: 0 0 auto;
+
+  &.is-on {
+    outline: 2px solid var(--tafel-acc);
+    outline-offset: 2px;
+  }
+}
+
+.tafel-swatch--custom {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  background: conic-gradient(#ff5f5f, #ffd43b, #69db7c, #4dabf7, #b197fc, #ff5f5f);
+
+  input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+  }
+}
+
+.tafel-width {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  i {
+    display: block;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+  }
+
+  &.is-on {
+    background: var(--tafel-sel);
+  }
+}
+
+.tafel-punkt-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 260px;
+  padding: 12px;
+  background: var(--tafel-bar);
+  border-radius: 12px;
+  box-shadow: var(--tafel-shadow);
+  font-size: 0.875rem;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  p {
+    margin: 0;
+    color: var(--tafel-mute);
+    font-size: 0.75rem;
+  }
+}
+
+.tafel-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tafel-chip {
+  flex: 1;
+  height: 30px;
+  border: 1px solid var(--tafel-line);
+  border-radius: 8px;
+  background: none;
+
+  &.is-on {
+    background: var(--tafel-sel);
+    border-color: var(--tafel-acc);
+  }
+}
+
+// Leuchtender Punkt (wie in der bisherigen App)
+.tafel-ptr {
+  --s: 44px;
+  --pc: #ff8a3d;
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 50;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s;
+  will-change: transform;
+
+  &.on {
+    opacity: 1;
+    transition: opacity 0.05s;
+  }
+
+  i {
+    position: absolute;
+    width: var(--s);
+    height: var(--s);
+    left: calc(var(--s) / -2);
+    top: calc(var(--s) / -2);
+    border-radius: 50%;
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--pc) 85%, transparent) 0,
+      color-mix(in srgb, var(--pc) 50%, transparent) 42%,
+      transparent 70%
+    );
+  }
+
+  svg {
+    position: absolute;
+    left: -3px;
+    top: -1.5px;
+    width: 18px;
+    height: 18px;
+  }
+
+  &.noarrow svg {
+    display: none;
+  }
+}
+
+// Excalidraws Hinweistext unter die Stiftleiste schieben
+.excalidraw-app .excalidraw .HintViewer {
+  margin-top: 6.9rem;
+}

@@ -47,6 +47,8 @@ import {
   youtubeIcon,
 } from "@excalidraw/excalidraw/components/icons";
 import { isElementLink } from "@excalidraw/element";
+
+import { TafelPens } from "./components/TafelPens";
 import {
   bumpElementVersions,
   restoreAppState,
@@ -961,6 +963,7 @@ const ExcalidrawWrapper = () => {
         "is-collaborating": isCollaborating,
       })}
     >
+      <TafelPens />
       <Excalidraw
         fontProviders={fontProviders}
         viewportStatusFrame={viewportStatusFrame}

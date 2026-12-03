@@ -1,5 +1,7 @@
 import { pointsOnBezierCurves, simplify } from "points-on-curve";
 import { getStroke, getStrokePoints } from "perfect-freehand";
+
+import { TAFEL_PEN_STROKE } from "./tafelPens";
 import { LaserPointer } from "@excalidraw/laser-pointer";
 
 import {
@@ -1343,9 +1345,45 @@ const getConstantWidthFreedrawOutline = (
     .map(([x, y]) => [x, y] as [number, number]);
 };
 
+/**
+ * Lernvideo-Tafel-Stifte: dieselbe perfect-freehand-Technik wie der
+ * Excalidraw-Stift (gleiche Glättung, Streamline, Easing), nur mit eigener
+ * Größe, Ausdünnung und Spitzen je Stift.
+ */
+const getTafelPenOutline = (
+  element: ExcalidrawFreeDrawElement,
+  o: (typeof TAFEL_PEN_STROKE)[keyof typeof TAFEL_PEN_STROKE],
+): [number, number][] => {
+  const simulate = o.noPressure ? false : element.simulatePressure;
+  const inputPoints = !element.points.length
+    ? [[0, 0, 0.5]]
+    : o.noPressure
+    ? element.points.map(([x, y]) => [x, y, 0.5])
+    : simulate
+    ? element.points
+    : element.points.map(([x, y], i) => [x, y, element.pressures[i]]);
+  const size = element.strokeWidth * o.size;
+  return getStroke(inputPoints as number[][], {
+    simulatePressure: simulate,
+    size,
+    // Maus/Trackpad (simulierter Druck): Tempo statt Druck, daher sanfter
+    thinning: simulate ? o.thinning * 0.6 : o.thinning,
+    smoothing: VARIABLE_WIDTH_FREEDRAW.SMOOTHING,
+    streamline: o.streamline ?? getFreedrawStreamline(element),
+    easing: (t) => Math.sin((t * Math.PI) / 2),
+    start: { taper: o.taperStart ? size * o.taperStart : 0, cap: true },
+    end: { taper: o.taperEnd ? size * o.taperEnd : 0, cap: true },
+    last: true,
+  }) as [number, number][];
+};
+
 export const getFreedrawOutlinePoints = (
   element: ExcalidrawFreeDrawElement,
 ): [number, number][] => {
+  const tafel = (TAFEL_PEN_STROKE as any)[(element as any).customData?.pen];
+  if (tafel) {
+    return getTafelPenOutline(element, tafel);
+  }
   // Unknown/absent variability falls back to the original variable rendering.
   return element.strokeOptions?.variability === "constant"
     ? getConstantWidthFreedrawOutline(element)
@@ -1363,7 +1401,11 @@ export const getFreedrawOutlinePoints = (
 export const getFreedrawMaxStrokeRadius = (
   element: ExcalidrawFreeDrawElement,
 ) =>
-  element.strokeOptions?.variability === "constant"
+  (TAFEL_PEN_STROKE as any)[(element as any).customData?.pen]
+    ? element.strokeWidth *
+        (TAFEL_PEN_STROKE as any)[(element as any).customData.pen].size +
+      3
+    : element.strokeOptions?.variability === "constant"
     ? element.strokeWidth * CONSTANT_WIDTH_FREEDRAW.SIZE_FACTOR
     : element.strokeWidth * VARIABLE_WIDTH_FREEDRAW.SIZE_FACTOR + 3;
 
