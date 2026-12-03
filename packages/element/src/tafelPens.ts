@@ -22,9 +22,10 @@ export const isTafelMarker = (el) => isTafelPen(el) && el.customData.pen === "ma
  * `taper` ist ein Faktor auf die Strichgröße (Länge der Spitze).
  */
 export const TAFEL_PEN_STROKE: Record<Exclude<TafelPenId, "kuli">, { size: number; thinning: number; taperStart: number; taperEnd: number; streamline?: number; noPressure?: boolean }> = {
-  fueller: { size: 4, thinning: 0.55, taperStart: 3, taperEnd: 5 },
-  pinsel: { size: 7, thinning: 0.75, taperStart: 3, taperEnd: 4 },
-  blei: { size: 3, thinning: 0.25, taperStart: 1, taperEnd: 2 },
+  // keine auslaufenden Spitzen: der Strich bleibt so lang, wie er geschrieben wurde
+  fueller: { size: 4, thinning: 0.5, taperStart: 0, taperEnd: 0 },
+  pinsel: { size: 7, thinning: 0.7, taperStart: 0, taperEnd: 0 },
+  blei: { size: 3, thinning: 0.25, taperStart: 0, taperEnd: 0 },
   kreide: { size: 7, thinning: 0.1, taperStart: 0, taperEnd: 0 },
   marker: { size: 18, thinning: 0, taperStart: 0, taperEnd: 0, streamline: 0.5, noPressure: true },
 };

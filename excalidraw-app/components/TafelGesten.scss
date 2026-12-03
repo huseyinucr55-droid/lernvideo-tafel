@@ -1,0 +1,42 @@
+.tafel-hud {
+  position: fixed;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: rgba(30, 30, 36, 0.86);
+  color: #fff;
+  font: 600 1rem Assistant, system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.tafel-stifttest {
+  position: fixed;
+  left: 12px;
+  bottom: 70px;
+  z-index: 70;
+  width: min(440px, 90vw);
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(20, 20, 26, 0.88);
+  color: #d8ffd8;
+  font: 11px/1.35 ui-monospace, Menlo, monospace;
+  pointer-events: auto;
+
+  b {
+    color: #fff;
+  }
+
+  button {
+    float: right;
+    font: 12px system-ui;
+  }
+
+  pre {
+    margin: 6px 0 0;
+    white-space: pre-wrap;
+    pointer-events: none;
+  }
+}

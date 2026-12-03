@@ -6,6 +6,8 @@ import { tafelPen } from "@excalidraw/element";
 
 import type { TafelPenId } from "@excalidraw/element";
 
+import { gestenSettings, saveGestenSettings, stiftTest } from "./TafelGesten";
+
 import "./TafelPens.scss";
 
 type WidthKey = "thin" | "medium" | "bold";
@@ -285,6 +287,37 @@ export const TafelPens = () => {
               />
             </label>
             <p>Erscheint, solange der Stift das Display berührt, und ist in der Bildschirmaufnahme zu sehen.</p>
+            <h4>Gesten</h4>
+            <label>
+              2 Finger tippen = Rückgängig, 3 Finger = Wiederholen
+              <input
+                type="checkbox"
+                defaultChecked={gestenSettings.tapUndo}
+                onChange={(e) => {
+                  gestenSettings.tapUndo = e.target.checked;
+                  saveGestenSettings();
+                }}
+              />
+            </label>
+            <label>
+              Durchkritzeln löscht
+              <input
+                type="checkbox"
+                defaultChecked={gestenSettings.scribble}
+                onChange={(e) => {
+                  gestenSettings.scribble = e.target.checked;
+                  saveGestenSettings();
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="tafel-chip"
+              data-testid="tafel-stifttest"
+              onClick={() => stiftTest.set(!stiftTest.on)}
+            >
+              Stift-Test ein/aus
+            </button>
           </div>
         )}
       </div>

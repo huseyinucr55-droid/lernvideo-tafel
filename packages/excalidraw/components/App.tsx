@@ -6816,6 +6816,18 @@ class App extends React.Component<AppProps, AppState> {
   private handleCanvasPointerMove = (
     event: React.PointerEvent<HTMLCanvasElement>,
   ) => {
+    // Lernvideo-Tafel: iPad-Safari verschluckt manchmal das Aufsetzen des
+    // Apple Pencil. Kommt eine Stift-Bewegung mit Druck ohne Aufsetzen an,
+    // beginnt der Strich hier – so schreibt der Stift beim ersten Mal.
+    if (
+      event.pointerType === "pen" &&
+      !this.tafelPenDown &&
+      (event.buttons & 1 || event.pressure > 0) &&
+      !this.state.newElement
+    ) {
+      this.handleCanvasPointerDown(event as any);
+      return;
+    }
     if (!this.isInteractionEnabled()) {
       if (this.isToolSupported(this.state.activeTool.type)) {
         // keep broadcasting the pointer (`props.onPointerUpdate`) between
@@ -7598,7 +7610,11 @@ class App extends React.Component<AppProps, AppState> {
     // capture subsequent pointer events to the canvas
     // this makes other elements non-interactive until pointer up
     if (target.setPointerCapture) {
-      target.setPointerCapture(event.pointerId);
+      try {
+        target.setPointerCapture(event.pointerId);
+      } catch {
+        // Lernvideo-Tafel: Safari kennt den Stift noch nicht (Aufsetzen verschluckt)
+      }
     }
 
     this.maybeCleanupAfterMissingPointerUp(event.nativeEvent);
@@ -9784,9 +9800,16 @@ class App extends React.Component<AppProps, AppState> {
           dx += 0.0001;
         }
 
+        // Lernvideo-Tafel: beim Abheben meldet der Stift Druck 0 – das ließ das
+        // Strichende nachträglich dünn auslaufen. Letzten echten Druck behalten.
         const pressures = newElement.simulatePressure
           ? []
-          : [...newElement.pressures, childEvent.pressure];
+          : [
+              ...newElement.pressures,
+              childEvent.pressure ||
+                newElement.pressures[newElement.pressures.length - 1] ||
+                0.5,
+            ];
 
         this.scene.mutateElement(newElement, {
           points: [...points, pointFrom<LocalPoint>(dx, dy)],
