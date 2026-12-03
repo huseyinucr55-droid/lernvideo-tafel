@@ -111,16 +111,59 @@ test('Screenshots iPad hoch/quer und Computer', async () => {
 });
 
 const scene = p => p.evaluate(() => { try { return JSON.parse(localStorage.getItem('excalidraw') || '[]').filter(e => !e.isDeleted); } catch { return []; } });
-const penStroke = async (p, pen, x0, y0, x1, y1, steps = 24) => { await p.click(`.tafel-pen[data-pen="${pen}"]`); await p.mouse.move(x0, y0); await p.mouse.down(); for (let k = 1; k <= steps; k++) await p.mouse.move(x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps + Math.sin(k / 2.5) * 14); await p.mouse.up(); await wait(150); };
+const penStroke = async (p, pen, x0, y0, x1, y1, steps = 24) => { await p.click(`[data-testid="toolbar-pen-${pen}"]`); await p.mouse.move(x0, y0); await p.mouse.down(); for (let k = 1; k <= steps; k++) await p.mouse.move(x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps + Math.sin(k / 2.5) * 14); await p.mouse.up(); await wait(150); };
 const PENS = ['kuli', 'fueller', 'pinsel', 'blei', 'kreide', 'marker'];
 
-test('Stiftleiste: immer sichtbar, Einstellungen direkt darunter', async () => {
+test('Stifte in der Werkzeugleiste, Einstellungen immer sichtbar direkt darunter, Excalidraw-Seitenleiste weg', async () => {
   const p = await open();
-  ok(await p.locator('.tafel-pen').count() === 6, 'Nicht 6 Stifte');
+  for (const id of PENS) ok(await p.locator(`.App-toolbar [data-testid="toolbar-pen-${id}"]`).count() === 1, 'Stift fehlt in der Werkzeugleiste: ' + id);
+  ok(await p.locator('[data-testid="toolbar-freedraw"]').count() === 0, 'Alter Freihand-Knopf noch da');
   for (const t of ['r', 'v', 'o', 'p']) { await p.keyboard.press(t); await wait(150); ok(await p.locator('.tafel-pens__props').isVisible(), 'Einstellungen ausgeblendet bei Werkzeug ' + t); }
-  const a = await p.locator('.tafel-pens__row').boundingBox(), b = await p.locator('.tafel-pens__props').boundingBox(), tb = await p.locator('.App-toolbar').first().boundingBox();
-  ok(b.y > a.y + a.height - 1 && b.y - (a.y + a.height) < 14, 'Einstellungen nicht direkt unter den Stiften');
-  ok(!tb || a.y >= tb.y + tb.height - 1, 'Stiftleiste überdeckt die Excalidraw-Werkzeugleiste');
+  const tb = await p.locator('.App-toolbar').first().boundingBox(), b = await p.locator('.tafel-pens__props').boundingBox();
+  ok(b.y >= tb.y + tb.height - 1 && b.y - (tb.y + tb.height) < 16, 'Einstellungen nicht direkt unter der Werkzeugleiste');
+  await p.click('[data-testid="toolbar-pen-fueller"]'); await wait(200);
+  ok(!(await p.locator('.selected-shape-actions-container').isVisible().catch(() => false)), 'Excalidraw-Seitenleiste beim Zeichnen sichtbar');
+  ok(await p.getAttribute('[data-testid="toolbar-pen-fueller"]', 'aria-pressed') === 'true', 'Füller nicht als aktiv markiert');
+  await p.keyboard.press('r'); await wait(200);
+  ok(await p.locator('.selected-shape-actions-container').isVisible(), 'Seitenleiste fehlt bei Rechteck (soll dort bleiben)');
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Druck und Deckkraft unter den Stiften; Deckkraft merkt sich jeder Stift', async () => {
+  const p = await open();
+  await p.click('[data-testid="toolbar-pen-fueller"]'); const d0 = await p.getAttribute('[data-testid="tafel-druck"]', 'aria-pressed');
+  await p.click('[data-testid="tafel-druck"]'); await wait(150);
+  ok(await p.getAttribute('[data-testid="tafel-druck"]', 'aria-pressed') !== d0, 'Druck lässt sich nicht umschalten');
+  await p.click('[data-testid="tafel-druck"]'); await wait(150);
+  ok(await p.getAttribute('[data-testid="tafel-druck"]', 'aria-pressed') === d0, 'Druck lässt sich nicht zurückschalten');
+  await p.locator('.tafel-opacity input').fill('50'); await wait(150);
+  await penStroke(p, 'fueller', 300, 400, 700, 400);
+  await p.click('[data-testid="toolbar-pen-kuli"]'); ok(await p.inputValue('.tafel-opacity input') === '100', 'Stift hat Deckkraft vom Füller übernommen');
+  await penStroke(p, 'kuli', 300, 500, 700, 500); await wait(1000);
+  const els = (await scene(p)).filter(e => e.type === 'freedraw');
+  ok(els[0].opacity === 50 && els[1].opacity === 100, 'Deckkraft: ' + els.map(e => e.opacity));
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Kurze Punkte mit jedem Stift sind sichtbar und haben die eingestellte Größe', async () => {
+  const p = await open(PC, 2);
+  for (const [i, id] of PENS.entries()) { await p.click(`[data-testid="toolbar-pen-${id}"]`); await p.mouse.move(300 + i * 100, 450); await p.mouse.down(); await p.mouse.move(301 + i * 100, 450); await p.mouse.up(); await wait(100); }
+  await p.keyboard.press('v'); await p.mouse.click(1200, 700); await wait(500);
+  const dots = await p.evaluate(() => { const c = document.querySelector('canvas.excalidraw__canvas.static'); const x = c.getContext('2d'); const k = c.width / c.getBoundingClientRect().width; const out = [];
+    for (let i = 0; i < 6; i++) { const d = x.getImageData((285 + i * 100) * k, 435 * k, 32 * k, 30 * k).data; let n = 0; for (let j = 3; j < d.length; j += 4) if (d[j] > 60) n++; out.push(Math.round(n / k / k)); } return out; });
+  console.log('         Punktflächen (px²):', dots.join(', '));
+  ok(dots.every(n => n >= 4), 'Unsichtbarer Punkt: ' + dots.join(', '));
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Breite Stifte werden nicht abgeschnitten (keine Kästchen-Kanten)', async () => {
+  const p = await open(PC, 2);
+  await p.click('[data-testid="toolbar-pen-marker"]'); await p.click('.tafel-width[data-width="bold"]');
+  await p.mouse.move(300, 450); await p.mouse.down(); for (let k = 1; k <= 40; k++) await p.mouse.move(300 + k * 12, 450 - Math.sin(k / 40 * Math.PI) * 60); await p.mouse.up();
+  await p.keyboard.press('v'); await p.mouse.click(1200, 700); await wait(500);
+  // Scheitel bei y≈390: Strich mit Stärke „Dick“ ist 36 px breit, also muss oberhalb (y=378) noch Farbe sein
+  const px = await p.evaluate(() => { const c = document.querySelector('canvas.excalidraw__canvas.static'); const x = c.getContext('2d'); const r = c.getBoundingClientRect(), k = c.width / r.width; return [...x.getImageData(540 * k, 376 * k, 1, 1).data]; });
+  ok(px[3] > 0 && px[2] < 240, 'Marker oben abgeschnitten, Pixel: ' + px);
   ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
 });
 
@@ -137,12 +180,12 @@ test('Jeder Stift zeichnet; Stift = Excalidraw-Stift unverändert', async () => 
 
 test('Farbe und Stärke merkt sich jeder Stift einzeln (auch nach Neuladen)', async () => {
   const p = await open();
-  await p.click('.tafel-pen[data-pen="fueller"]'); await p.click('.tafel-swatch[data-color="#e03131"]'); await p.click('.tafel-width[data-width="bold"]');
-  await p.click('.tafel-pen[data-pen="marker"]'); await p.click('.tafel-swatch[data-color="#8ce99a"]');
-  await p.click('.tafel-pen[data-pen="kuli"]');
+  await p.click('[data-testid="toolbar-pen-fueller"]'); await p.click('.tafel-swatch[data-color="#e03131"]'); await p.click('.tafel-width[data-width="bold"]');
+  await p.click('[data-testid="toolbar-pen-marker"]'); await p.click('.tafel-swatch[data-color="#8ce99a"]');
+  await p.click('[data-testid="toolbar-pen-kuli"]');
   ok(await p.locator('.tafel-swatch.is-on').getAttribute('data-color') === '#1e1e1e', 'Stift hat Füller-Farbe übernommen');
-  await p.reload({ waitUntil: 'networkidle' }); await p.waitForSelector('.tafel-pen'); await wait(800);
-  await p.click('.tafel-pen[data-pen="fueller"]');
+  await p.reload({ waitUntil: 'networkidle' }); await p.waitForSelector('[data-testid="toolbar-pen-kuli"]'); await wait(800);
+  await p.click('[data-testid="toolbar-pen-fueller"]');
   ok(await p.locator('.tafel-swatch.is-on').getAttribute('data-color') === '#e03131', 'Füller-Farbe vergessen');
   ok(await p.locator('.tafel-width.is-on').getAttribute('data-width') === 'bold', 'Füller-Stärke vergessen');
   await penStroke(p, 'fueller', 300, 400, 600, 400);
@@ -155,9 +198,9 @@ test('Farbe und Stärke merkt sich jeder Stift einzeln (auch nach Neuladen)', as
 
 test('Textmarker liegt unter der Schrift', async () => {
   const p = await open();
-  await p.click('.tafel-pen[data-pen="kuli"]'); await p.click('.tafel-width[data-width="bold"]');
+  await p.click('[data-testid="toolbar-pen-kuli"]'); await p.click('.tafel-width[data-width="bold"]');
   await p.mouse.move(300, 400); await p.mouse.down(); await p.mouse.move(700, 400, { steps: 20 }); await p.mouse.up();
-  await p.click('.tafel-pen[data-pen="marker"]'); await p.click('.tafel-swatch[data-color="#ffd43b"]');
+  await p.click('[data-testid="toolbar-pen-marker"]'); await p.click('.tafel-swatch[data-color="#ffd43b"]');
   await p.mouse.move(300, 400); await p.mouse.down(); await p.mouse.move(700, 400, { steps: 20 }); await p.mouse.up(); await wait(500);
   await p.keyboard.press('v'); await p.mouse.click(1100, 650); await wait(400);
   const px = await p.evaluate(() => { const c = document.querySelector('canvas.excalidraw__canvas.static'); const x = c.getContext('2d'); const r = c.getBoundingClientRect(), k = c.width / r.width; return [...x.getImageData(500 * k - r.left * k, 400 * k - r.top * k, 1, 1).data]; });
@@ -167,7 +210,7 @@ test('Textmarker liegt unter der Schrift', async () => {
 
 test('Leuchtender Punkt folgt dem Stift und lässt sich einstellen', async () => {
   const p = await open();
-  await p.click('.tafel-pen[data-pen="fueller"]');
+  await p.click('[data-testid="toolbar-pen-fueller"]');
   await p.mouse.move(500, 450); await p.mouse.down(); await p.mouse.move(560, 470, { steps: 5 });
   const st = await p.evaluate(() => { const e = document.querySelector('.tafel-ptr'); return { on: e.classList.contains('on'), t: e.style.transform }; });
   ok(st.on && /560px.*470px/.test(st.t), 'Punkt nicht an der Stiftspitze: ' + JSON.stringify(st));
@@ -185,7 +228,7 @@ test('Leuchtender Punkt folgt dem Stift und lässt sich einstellen', async () =>
 test('Tempo: langer Strich und volle Seite bleiben flüssig', async () => {
   const p = await open(IPAD_Q, 2);
   await p.evaluate(() => { window.__ft = []; let l = performance.now(); const f = t => { window.__ft.push(t - l); l = t; if (window.__ft.length < 100000) requestAnimationFrame(f); }; requestAnimationFrame(f); });
-  const PP = process.env.PERF_PENS ? process.env.PERF_PENS.split(',') : PENS; for (const [i0, pen] of [...PP, ...PP, ...PP, ...PP, ...PP, ...PP].slice(0, 6).entries()) for (let r = 0, i = i0; r < 4; r++) { await p.click(`.tafel-pen[data-pen="${pen}"]`); await p.mouse.move(80, 200 + (i * 4 + r) * 24); await p.mouse.down(); for (let k = 1; k <= 60; k++) await p.mouse.move(80 + k * 17, 200 + (i * 4 + r) * 24 + Math.sin(k / 2) * 9); await p.mouse.up(); }
+  const PP = process.env.PERF_PENS ? process.env.PERF_PENS.split(',') : PENS; for (const [i0, pen] of [...PP, ...PP, ...PP, ...PP, ...PP, ...PP].slice(0, 6).entries()) for (let r = 0, i = i0; r < 4; r++) { await p.click(`[data-testid="toolbar-pen-${pen}"]`); await p.mouse.move(80, 200 + (i * 4 + r) * 24); await p.mouse.down(); for (let k = 1; k <= 60; k++) await p.mouse.move(80 + k * 17, 200 + (i * 4 + r) * 24 + Math.sin(k / 2) * 9); await p.mouse.up(); }
   const ft = await p.evaluate(() => window.__ft.slice(5)); ft.sort((a, b) => a - b);
   const p95 = ft[Math.floor(ft.length * 0.95)];
   console.log(`         Bildzeit p95 ${p95.toFixed(1)} ms, Bilder ${ft.length}`);
