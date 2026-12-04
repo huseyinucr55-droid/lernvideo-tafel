@@ -259,6 +259,59 @@ test('Durchkritzeln löscht das Wort darunter, Rückgängig holt es zurück', as
   ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
 });
 
+const radierVorbereiten = async p => {
+  // drei waagrechte Striche untereinander + ein Rechteck
+  for (const y of [250, 330, 410]) await penStroke(p, 'fueller', 300, y, 800, y, 25);
+  await draw(p, 'r', 900, 250, 1050, 400, 6); await wait(500);
+  await p.keyboard.press('e'); await wait(200);
+};
+const fd = async p => (await scene(p)).filter(e => e.type === 'freedraw');
+
+test('Radierer: Leiste mit Strich / Präzise / Lasso statt der Stift-Einstellungen', async () => {
+  const p = await open();
+  await p.keyboard.press('e'); await wait(200);
+  for (const m of ['strich', 'praezise', 'lasso']) ok(await p.locator(`[data-testid="radierer-${m}"]`).isVisible(), 'Knopf fehlt: ' + m);
+  ok(!(await p.locator('.tafel-pens__props').isVisible()), 'Stift-Einstellungen beim Radieren sichtbar');
+  await p.keyboard.press('p'); await wait(200);
+  ok(await p.locator('.tafel-pens__props').isVisible() && !(await p.locator('.tafel-radierer').count()), 'Nach Radierer: Stift-Leiste nicht zurück');
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Radierer Strich: ganzer Strich weg', async () => {
+  const p = await open(); await radierVorbereiten(p);
+  await p.click('[data-testid="radierer-strich"]');
+  await p.mouse.move(550, 300); await p.mouse.down(); await p.mouse.move(550, 345, { steps: 8 }); await p.mouse.up(); await wait(800);
+  const f = await fd(p); ok(f.length === 2, 'Erwartet 2 Striche übrig, sind ' + f.length);
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Radierer Präzise: nur die Stelle, Rest bleibt; ein Rückgängig stellt alles her', async () => {
+  const p = await open(); await radierVorbereiten(p);
+  await p.click('[data-testid="radierer-praezise"]'); await p.click('[data-testid="radierer-groesse-14"]');
+  // senkrecht durch alle drei Striche in der Mitte
+  await p.mouse.move(550, 220); await p.mouse.down(); await p.mouse.move(550, 440, { steps: 30 }); await p.mouse.up(); await wait(800);
+  const f = await fd(p);
+  ok(f.length === 6, 'Erwartet 6 Stücke (3 Striche je zweigeteilt), sind ' + f.length);
+  ok((await scene(p)).some(e => e.type === 'rectangle'), 'Rechteck mitgelöscht');
+  await p.keyboard.press('Control+z'); await wait(700);
+  ok((await fd(p)).length === 3, 'Rückgängig: ' + (await fd(p)).length + ' statt 3 Striche');
+  await p.screenshot({ path: `${SHOTS}/neu-radierer-praezise.png` });
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
+test('Radierer Lasso: umkreistes wird gelöscht, anderes bleibt', async () => {
+  const p = await open(); await radierVorbereiten(p);
+  await p.click('[data-testid="radierer-lasso"]');
+  // Lasso um die oberen zwei Striche
+  const pts = [[260, 215], [850, 215], [850, 365], [260, 365], [262, 218]];
+  await p.mouse.move(...pts[0]); await p.mouse.down(); for (const q of pts.slice(1)) await p.mouse.move(...q, { steps: 10 }); await p.mouse.up(); await wait(800);
+  const f = await fd(p); ok(f.length === 1, 'Erwartet 1 Strich übrig, sind ' + f.length);
+  ok((await scene(p)).some(e => e.type === 'rectangle'), 'Rechteck mitgelöscht');
+  await p.keyboard.press('Control+z'); await wait(700);
+  ok((await fd(p)).length === 3, 'Rückgängig nach Lasso: ' + (await fd(p)).length);
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
 test('Alles auswählen und löschen löscht wirklich alles (auf einmal)', async () => {
   const p = await open();
   for (let i = 0; i < 8; i++) await penStroke(p, PENS[i % 6], 300, 200 + i * 55, 800, 200 + i * 55, 10);
