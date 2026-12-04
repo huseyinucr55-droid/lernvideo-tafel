@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useExcalidrawAPI } from "@excalidraw/excalidraw";
-import { tafelPen } from "@excalidraw/element";
+import { tafelPen, TAFEL_PAPERS, paperOfBackground } from "@excalidraw/element";
 
-import type { TafelPenId } from "@excalidraw/element";
+import type { TafelPenId, TafelPaperId } from "@excalidraw/element";
 
 import { gestenSettings, saveGestenSettings, stiftTest } from "./TafelGesten";
 
@@ -70,6 +70,8 @@ export const TafelPens = () => {
   const [st, setSt] = useState<Settings>(load);
   const [active, setActive] = useState(false);
   const [punktOpen, setPunktOpen] = useState(false);
+  const [papierOpen, setPapierOpen] = useState(false);
+  const [paper, setPaper] = useState<TafelPaperId | null>(null);
   const [pressure, setPressure] = useState(true);
   const stRef = useRef(st);
   stRef.current = st;
@@ -93,7 +95,9 @@ export const TafelPens = () => {
       return;
     }
     setPressure(api.getAppState().currentItemStrokeVariability !== "constant");
+    setPaper(paperOfBackground(api.getAppState().viewBackgroundColor));
     return api.onChange((_els, app) => {
+      setPaper(paperOfBackground(app.viewBackgroundColor));
       const isPen = app.activeTool.type === "freedraw";
       setActive(isPen);
       setPressure(app.currentItemStrokeVariability !== "constant");
@@ -156,8 +160,38 @@ export const TafelPens = () => {
   const setPunkt = (patch: Partial<Settings["punkt"]>) =>
     save({ ...st, punkt: { ...st.punkt, ...patch } });
 
+  // Papier wählen; auf der Tafel wird schwarze Tinte zu Kreideweiß (und zurück)
+  const choosePaper = (id: TafelPaperId) => {
+    if (!api) {
+      return;
+    }
+    const was = paperOfBackground(api.getAppState().viewBackgroundColor);
+    const bg = TAFEL_PAPERS.find((p) => p[0] === id)![2];
+    const swap = (from: string, to: string) => {
+      const pens = { ...stRef.current.pens };
+      for (const k of Object.keys(pens) as TafelPenId[]) {
+        if (pens[k].color === from) {
+          pens[k] = { ...pens[k], color: to };
+        }
+      }
+      save({ ...stRef.current, pens });
+    };
+    if (id === "tafel" && was !== "tafel") {
+      swap("#1e1e1e", "#f4f2ea");
+    } else if (was === "tafel" && id !== "tafel") {
+      swap("#f4f2ea", "#1e1e1e");
+    }
+    api.updateScene({ appState: { viewBackgroundColor: bg } as any });
+    if (api.getAppState().activeTool.type === "freedraw") {
+      apply(stRef.current.pen, stRef.current.pens[stRef.current.pen]);
+    }
+    setPapierOpen(false);
+  };
+
   const mem = st.pens[st.pen];
-  const pal = paletteOf(st.pen);
+  const pal = paletteOf(st.pen).map((c) =>
+    paper === "tafel" && c === "#1e1e1e" ? "#f4f2ea" : c,
+  ).filter((c, i, arr) => arr.indexOf(c) === i);
 
   return (
     <>
@@ -231,7 +265,10 @@ export const TafelPens = () => {
             data-testid="tafel-punkt"
             aria-label="Punkt-Einstellungen"
             title="Punkt beim Schreiben"
-            onClick={() => setPunktOpen((o) => !o)}
+            onClick={() => {
+              setPunktOpen((o) => !o);
+              setPapierOpen(false);
+            }}
           >
             <span
               className="tafel-punkt-dot"
@@ -241,7 +278,41 @@ export const TafelPens = () => {
             />
             Punkt
           </button>
+          <button
+            type="button"
+            className="tafel-punkt-btn"
+            data-testid="tafel-papier"
+            aria-label="Papier wählen"
+            title="Papier"
+            onClick={() => {
+              setPapierOpen((o) => !o);
+              setPunktOpen(false);
+            }}
+          >
+            <span className={"tafel-papier-mini papier-" + (paper || "eigen")} />
+            Papier
+          </button>
         </div>
+        {papierOpen && (
+          <div className="tafel-punkt-pop tafel-papier-pop" role="dialog" aria-label="Papier">
+            <h4>Papier</h4>
+            <div className="tafel-papier-grid">
+              {TAFEL_PAPERS.map(([id, name]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={paper === id ? "is-on" : ""}
+                  data-testid={"papier-" + id}
+                  aria-pressed={paper === id}
+                  onClick={() => choosePaper(id)}
+                >
+                  <i className={"papier-" + id} />
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {punktOpen && (
           <div className="tafel-punkt-pop" role="dialog" aria-label="Punkt beim Schreiben">
             <label>

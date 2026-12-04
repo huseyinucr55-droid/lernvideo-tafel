@@ -69,3 +69,40 @@ export function fillTafelPen(ctx: CanvasRenderingContext2D, el: any, path: Path2
   if (pen === "kreide") { const lv = levelOf(el); ctx.save(); ctx.fillStyle = texPat(ctx, "kreide", color, lv); ctx.fill(path); ctx.restore(); return true; }
   return false;
 }
+
+/* ---------- Papier (Hintergründe wie in der alten App) ---------- */
+/** [id, Name, Hintergrundfarbe]. Die Farbe kennzeichnet zugleich das Papier (wird mit der Szene gespeichert). */
+export const TAFEL_PAPERS = [
+  ["kariert", "Kariert", "#fefefe"],
+  ["liniert", "Liniert", "#fefeff"],
+  ["punkte", "Punkte", "#fffeff"],
+  ["blanko", "Blanko", "#ffffff"],
+  ["whiteboard", "Whiteboard", "#fbfbf9"],
+  ["tafel", "Tafel", "#23362d"],
+] as const;
+export type TafelPaperId = (typeof TAFEL_PAPERS)[number][0];
+export const paperOfBackground = (bg: string | undefined): TafelPaperId | null =>
+  (TAFEL_PAPERS.find((p) => p[2] === (bg || "").toLowerCase())?.[0] as TafelPaperId) ?? null;
+
+/** Zeichnet Karos, Linien oder Punkte. `ctx` ist bereits mit dem Zoom skaliert; w/h in Szenen-Einheiten. */
+export function drawTafelPaper(ctx: CanvasRenderingContext2D, bg: string, scrollX: number, scrollY: number, zoom: number, w: number, h: number, dark: boolean) {
+  const paper = paperOfBackground(bg);
+  if (paper !== "kariert" && paper !== "liniert" && paper !== "punkte") return;
+  const g = 28, gy = paper === "liniert" ? g * 1.3 : g;
+  if (g * zoom < 5) return; // weit herausgezoomt: kein Muster (zu dicht)
+  const ox = (scrollX % g) - g, oy = (scrollY % gy) - gy;
+  ctx.save();
+  ctx.strokeStyle = dark ? "rgba(225,225,235,.13)" : "rgba(30,30,40,.13)";
+  ctx.fillStyle = dark ? "rgba(225,225,235,.3)" : "rgba(30,30,40,.28)";
+  ctx.lineWidth = Math.max(0.8, 0.6 / zoom);
+  if (paper === "punkte") {
+    const r = 1.1;
+    for (let x = ox; x < w + g; x += g) for (let y = oy; y < h + g; y += g) ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  } else {
+    ctx.beginPath();
+    if (paper === "kariert") for (let x = ox; x < w + g; x += g) { ctx.moveTo(x, oy - gy); ctx.lineTo(x, h + gy); }
+    for (let y = oy; y < h + gy; y += gy) { ctx.moveTo(ox - g, y); ctx.lineTo(w + g, y); }
+    ctx.stroke();
+  }
+  ctx.restore();
+}

@@ -5,7 +5,7 @@ import {
   THEME,
   throttleRAF,
 } from "@excalidraw/common";
-import { isElementLink } from "@excalidraw/element";
+import { isElementLink, drawTafelPaper } from "@excalidraw/element";
 import { createPlaceholderEmbeddableLabel } from "@excalidraw/element";
 import { getBoundTextElement } from "@excalidraw/element";
 import {
@@ -368,6 +368,20 @@ const _renderStaticScene = ({
 
   // Apply zoom
   context.scale(appState.zoom.value, appState.zoom.value);
+
+  // Lernvideo-Tafel: Papier (Karos, Linien, Punkte)
+  if (!isExporting && typeof appState.viewBackgroundColor === "string") {
+    drawTafelPaper(
+      context,
+      appState.viewBackgroundColor,
+      appState.scrollX,
+      appState.scrollY,
+      appState.zoom.value,
+      normalizedWidth / appState.zoom.value,
+      normalizedHeight / appState.zoom.value,
+      renderConfig.theme === THEME.DARK,
+    );
+  }
 
   // Grid
   if (renderGrid) {
