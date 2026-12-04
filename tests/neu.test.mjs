@@ -404,6 +404,32 @@ test('Tempo: langer Strich und volle Seite bleiben flüssig', async () => {
   ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
 });
 
+test('Papier: alle 6 Hintergründe wie in der alten App, bleibt nach Neuladen', async () => {
+  const p = await open();
+  const px = () => p.evaluate(() => { const c = document.querySelector('canvas.excalidraw__canvas.static') || document.querySelector('canvas.static_canvas, canvas'); const x = c.getContext('2d'); const w = c.width, h = c.height; const d = x.getImageData(0, Math.floor(h * 0.3), w, Math.floor(h * 0.4)).data; let dark = 0, sum = [0, 0, 0], n = d.length / 4; for (let i = 0; i < d.length; i += 4) { if (d[i] < 245) dark++; sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; } return { dark: dark / n, avg: sum.map(v => Math.round(v / n)) }; });
+  const want = { kariert: [0.02, 0.3], liniert: [0.005, 0.2], punkte: [0.001, 0.1], blanko: [0, 0.0005], whiteboard: [0, 0.0005] };
+  const seen = {};
+  for (const id of ['kariert', 'liniert', 'punkte', 'blanko', 'whiteboard', 'tafel']) {
+    await p.click('[data-testid="tafel-papier"]'); await wait(200);
+    ok(await p.locator('.tafel-papier-grid button').count() === 6, '6 Papiere erwartet');
+    await p.click(`[data-testid="papier-${id}"]`); await wait(400);
+    const r = await px(); seen[id] = r;
+    if (want[id]) ok(r.dark >= want[id][0] && r.dark <= want[id][1], `${id}: Musteranteil ${r.dark.toFixed(4)} außerhalb ${want[id]}`);
+    if (id === 'tafel') ok(r.avg[1] < 80 && r.avg[1] > r.avg[0], 'Tafel nicht dunkelgrün: ' + r.avg);
+    await p.screenshot({ path: `${SHOTS}/neu-papier-${id}.png` });
+  }
+  // Auf der Tafel schreibt der Stift weiß
+  const col = await p.evaluate(() => JSON.parse(localStorage.getItem('lernvideo-tafel-stifte')).pens.fueller.color);
+  ok(col === '#f4f2ea', 'Füller auf Tafel nicht kreideweiß: ' + col);
+  // Muster wandert beim Verschieben mit, Neuladen behält das Papier
+  await p.click('[data-testid="tafel-papier"]'); await wait(200); await p.click('[data-testid="papier-kariert"]'); await wait(1500);
+  await p.reload({ waitUntil: 'networkidle' }); await p.waitForSelector('.excalidraw'); await wait(1200);
+  const r = await px(); ok(r.dark > 0.02, 'Kariert nach Neuladen weg: ' + r.dark);
+  const col2 = await p.evaluate(() => JSON.parse(localStorage.getItem('lernvideo-tafel-stifte')).pens.fueller.color);
+  ok(col2 === '#1e1e1e', 'Füller nach Tafel nicht wieder schwarz: ' + col2);
+  ok(!p.errs.length, p.errs.join('\n')); await p.ctx.close();
+});
+
 const filt = process.argv[2] || ''; let pass = 0, fail = 0;
 for (const t of T) { if (filt && !t.n.includes(filt)) continue; const t0 = Date.now();
   try { await t.f(); pass++; console.log(`  ok   ${t.n} (${Date.now() - t0} ms)`); } catch (e) { fail++; console.log(`  FEHLER ${t.n}\n         ${String(e.message).split('\n').join('\n         ')}`); } }
