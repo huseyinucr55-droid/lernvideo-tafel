@@ -50,6 +50,7 @@ import { isElementLink } from "@excalidraw/element";
 
 import { TafelGesten } from "./components/TafelGesten";
 import { TafelPens } from "./components/TafelPens";
+import { TafelRadierer } from "./components/TafelRadierer";
 import {
   bumpElementVersions,
   restoreAppState,
@@ -966,6 +967,7 @@ const ExcalidrawWrapper = () => {
     >
       <TafelPens />
       <TafelGesten />
+      <TafelRadierer />
       <Excalidraw
         fontProviders={fontProviders}
         viewportStatusFrame={viewportStatusFrame}
